@@ -26,6 +26,11 @@ struct Mock {
     bool noGround = false, highProbeOnly = false, driver = false, rider = false, attached = false;
     bool inside = false, deleted = false, refuseDelete = false, owned = false, clean = false;
     bool originalGone = false, switched = false;
+    bool official = false, bike = false, wrongOwner = false, failChild = false, badChild = false;
+    bool schafter = false, mission = false, frozen = false, collisionOff = false, refuseHide = false;
+    unsigned lootRows = 2;
+    bool missingType = false;
+    int inventory = -1, items = 0, moves = 0, inventoryReads = 0, inventoryRequests = 0;
     bool playerInCopy = false, refuseRemoval = false;
     int probes = 0, occupied = 0, deleteCalls = 0, trackerRemovals = 0;
     uint32_t tracker = 0x3A402C7E, originalTracker = 0;

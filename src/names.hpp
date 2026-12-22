@@ -3,6 +3,7 @@
 #include <bit>
 #include <fstream>
 #include <unordered_map>
+#include <unordered_set>
 
 namespace gl {
 // Clé du catalogue des véhicules. MurmurHash3 x64 128, seed 0, moitié basse.
@@ -34,6 +35,7 @@ inline uint64_t modelKey(std::string name) {
 class Names {
     std::unordered_map<uint64_t, std::string> labels;
     std::unordered_map<uint64_t, std::string> pictures;
+    std::unordered_set<uint64_t> cars;
     // Exceptions du catalogue 1.0.2.1 relevées par Kerosene (vpreview.cpp).
     static std::string pictureName(const std::string& model) {
         static const std::unordered_map<std::string, std::string> aliases{
@@ -70,6 +72,9 @@ public:
                 if (!id.empty() && !parseHex(id, key)) continue;
             }
             pictures.try_emplace(key, pictureName(model));
+            const auto group = std::string_view(line).substr(0, first);
+            if (group == "Coupes & Sedans" || group == "Muscle" || group == "Super" || group == "Sports"
+                || group == "Sports Classics" || group == "SUVs & Pickups") cars.insert(key);
             size_t title = line.find("|title=");
             if (title != line.npos) {
                 title += 7;
@@ -78,6 +83,7 @@ public:
             if (!model.empty()) labels.try_emplace(key, model);
         }
     }
+    bool car(uint64_t model) const { return cars.contains(model); }
     std::string get(uint64_t model) const {
         auto it = labels.find(model);
         return it == labels.end() ? "0x" + hex(model) : it->second;

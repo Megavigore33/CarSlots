@@ -31,6 +31,9 @@ class Menu {
     Page page = Page::hidden;
     int slot = 0, choice = 0, confirm = 0;
     uint32_t selectedId = 0;
+    uint32_t selectedStored = 0;
+    bool selectedOfficial = false;
+    int actionCount() const { return selectedStored ? 1 : selectedId && !selectedOfficial ? 4 : 3; }
     uint64_t refreshAt = 0;
     int lastShown = 0;
     bool focusLogged = false;
@@ -55,6 +58,7 @@ class Menu {
         Car car;
         Vehicle source{};
         if (!game::capture(car, source)) return;
+        if (delivery.copies.changingCargo(source)) return tell(t(T::CargoWait));
         const bool pay = settings.immersive && !store[slot].model;
         if (confirmed && (!pay || !registration.matches(slot, source, car.model))) {
             page = Page::list;
@@ -73,6 +77,7 @@ class Menu {
             return tell(t(registration.error));
         }
         registration.error = T::WriteError;
+        const auto oldModel = store[slot].model;
         const bool saved = store.update(slot, car, pay ? &registration : nullptr);
         if (pay && registration.bank) pressed = Key::none;
         if (!saved) {
@@ -82,7 +87,7 @@ class Menu {
             }
             return tell(t(registration.error));
         }
-        delivery.copies.record(slot, source, car);
+        delivery.copies.record(slot, source, car, oldModel);
         log("capture #" + std::to_string(slot + 1) + " modèle=" + hex(car.model)
             + " pièces=" + std::to_string(car.parts.size())
             + (pay ? " débit=" + std::to_string(registration.price) + " " + registration.method() : ""));
@@ -91,7 +96,9 @@ class Menu {
         close();
     }
     void clear() {
+        const auto oldModel = store[slot].model;
         if (!store.update(slot, Car{})) return tell(t(T::ClearError));
+        delivery.copies.retire(slot, oldModel);
         delivery.copies.forget(slot);
         tell(fmt(T::Cleared, std::to_string(slot + 1)));
         page = Page::list;
@@ -146,15 +153,27 @@ class Menu {
             if (key == Key::ok) {
                 if (!store[slot].model) return save();
                 selectedId = delivery.copies.refresh(slot);
+                selectedStored = delivery.copies.storedId(slot);
+                selectedOfficial = delivery.copies.registered(slot);
+                if (selectedId && !selectedOfficial) delivery.copies.inspect(slot, selectedId);
                 page = Page::actions;
                 choice = 0;
             }
         } else if (page == Page::actions) {
-            choice = (choice + step + 3) % 3;
+            choice = (choice + step + actionCount()) % actionCount();
             if (key != Key::ok) return;
+            if (selectedStored) {
+                if (delivery.copies.bring(slot, selectedStored, true)) close();
+                else if (!delivery.copies.storedId(slot)) page = Page::list;
+                return;
+            }
+            if (choice == 0 && selectedOfficial) return tell(t(T::Official));
             if (choice == 0 && !selectedId) {
                 delivery.start(slot, store[slot]);
                 if (delivery.busy()) close();
+            } else if (choice == 3) {
+                if (delivery.copies.bring(slot, selectedId)) close();
+                else if (!delivery.copies.id(slot)) page = Page::list;
             } else if (choice != 0 && !store.canWrite()) {
                 tell(t(T::ReadError));
             } else {
@@ -167,7 +186,7 @@ class Menu {
                 page = Page::actions;
                 if (confirm && choice == 0) {
                     delivery.copies.recall(slot, selectedId, store);
-                    if (delivery.copies.pending()) close();
+                    if (delivery.copies.pending() || delivery.copies.storedId(slot)) close();
                     else if (!delivery.copies.id(slot)) page = Page::list;
                 }
                 if (confirm && choice == 1) save();
@@ -248,7 +267,7 @@ class Menu {
         if (page == Page::price) return drawPrice();
         const auto& car = store[slot];
         const bool list = page == Page::list, actions = page == Page::actions;
-        const int count = list ? rows : actions ? 3 : 2;
+        const int count = list ? rows : actions ? actionCount() : 2;
         const float base = list ? 0.254f : 0.306f;
         const float foot = base + 0.042f * count + 0.014f;
         drawRect(x, 0.12f, w, foot + 0.095f - 0.12f, dark);
@@ -278,15 +297,17 @@ class Menu {
             if (list) {
                 const auto& entry = store[start + i];
                 const auto id = delivery.copies.id(start + i);
+                const auto stored = delivery.copies.storedId(start + i);
                 label(number(start + i + 1), left, y + 0.008f, 0.018f, active ? ink : muted);
                 label(entry.model ? names.get(entry.model) : t(T::Free), left + 0.04f, y + 0.006f,
-                      0.021f, entry.model || active ? text : muted, 0, w - (id ? 0.158f : 0.079f));
-                if (id) label(std::string(t(T::Out)) + "  #" + std::to_string(id), right, y + 0.008f, 0.017f,
+                      0.021f, entry.model || active ? text : muted, 0, w - (id || stored ? 0.158f : 0.079f));
+                if (id || stored) label(std::string(t(stored ? T::Stored : T::Out)) + "  #" + std::to_string(stored ? stored : id), right, y + 0.008f, 0.017f,
                               active ? ink : mint, 2, 0.075f);
             } else {
                 const std::string action[] = {
-                    selectedId ? fmt(T::Recall, "#" + std::to_string(selectedId)) : t(T::Call),
-                    t(T::Replace), t(T::Clear)};
+                    selectedStored ? t(T::Bring) : selectedOfficial ? t(T::Protected)
+                        : selectedId ? fmt(T::Recall, "#" + std::to_string(selectedId)) : t(T::Call),
+                    t(T::Replace), t(T::Clear), t(T::Bring)};
                 label(actions ? action[i] : !i ? t(T::Cancel) : choice == 0 ? t(T::YesRecall)
                       : choice == 1 ? t(T::YesReplace) : t(T::YesClear),
                       left, y + 0.006f, 0.021f, text);
@@ -294,9 +315,14 @@ class Menu {
         }
         drawRect(left, foot, w - 0.032f, 0.0015f, 0x476166FF);
         if (page == Page::confirm && !choice) {
-            label(t(T::Trunk), left, foot + 0.013f, 0.019f, 0xFFD19CFF);
+            label(t(delivery.copies.savedCargo(slot) ? T::CargoSaved
+                    : delivery.copies.keepForSession(slot) ? T::Session : T::Trunk),
+                  left, foot + 0.013f, 0.019f, 0xFFD19CFF, 0, w - 0.032f);
+        } else if (actions && !choice && selectedOfficial) {
+            label(t(T::Official), left, foot + 0.013f, 0.019f, 0xFFD19CFF);
         } else {
             const char* hint = list ? (car.model ? t(T::Actions) : t(T::Save))
+                                    : actions && choice == 3 ? t(T::OnFoot)
                                     : actions && !choice ? (selectedId ? t(T::EmptyPark) : t(T::OnFoot)) : t(T::Accept);
             label(okKey() + "   " + hint, left, foot + 0.013f, 0.019f, mint, 0, list ? 0.188f : w - 0.032f);
             if (list) label(std::string(pad ? "X   " : "O   ") + t(T::Options), right, foot + 0.013f, 0.019f, mint, 2, 0.095f);
@@ -308,6 +334,10 @@ class Menu {
 public:
     void init(const fs::path& mods, HMODULE instance, Wallet wallet = Wallet::detect()) {
         store.open(mods / L"GarageLibre");
+        delivery.copies.reports = mods / L"GarageLibre";
+        delivery.copies.persist = store.canWrite();
+        log(delivery.copies.writer.init() ? "restauration des sacs disponible" : "restauration des sacs indisponible");
+        log(delivery.copies.trunks.init() ? "coffre équipement disponible" : "coffre équipement indisponible");
         settings.open(mods / L"GarageLibre");
         registration.wallet = wallet;
         if (GetFileAttributesW((mods / L"GarageLibre" / L"vehicules.gl.buckme.pending").c_str()) != INVALID_FILE_ATTRIBUTES) {
@@ -316,10 +346,11 @@ public:
         }
         log(registration.canBank() ? "BuckMe disponible" : "BuckMe indisponible, espèces uniquement");
         names.load(mods / L"Kerosene" / L"vehicles.txt");
+        delivery.copies.catalog = &names;
         preview.init();
         const bool tile = phone::install();
         icon.init(mods, instance);
-        log("Car Slots v0.6.1 langue=" + std::string(locales[language]) + " téléphone=" + std::string(tile ? "actif" : "indisponible")
+        log("Car Slots v0.8.1 langue=" + std::string(locales[language]) + " téléphone=" + std::string(tile ? "actif" : "indisponible")
             + " emplacements=" + std::to_string(store.used()) + "/" + std::to_string(capacity));
         if (!store.canWrite()) tell(store.recovered ? t(T::Recovered)
                                                   : t(T::DataError));
@@ -327,6 +358,7 @@ public:
     }
     void shutdown() {
         delivery.cancel();
+        delivery.copies.releaseStored();
         icon.shutdown();
         phone::remove();
     }

@@ -1,6 +1,9 @@
 #pragma once
 #include "storage.hpp"
 #include "strings.hpp"
+#include "restore.hpp"
+#include <memory>
+#include "names.hpp"
 #include <natives.h>
 #include <cmath>
 #include <iterator>
@@ -366,6 +369,13 @@ class Copies {
         uint64_t watchUntil = 0;
         Ped recalledBy{};
         bool retried = false;
+        uint64_t gearAt = 0, inspectAt = 0;
+        trunk::Kind type = trunk::Kind::other;
+        bool enabled = false;
+        bool stowed = false, warned = false;
+        uint64_t verifyAt = 0;
+        std::optional<trunk::Manifest> cargo;
+        std::shared_ptr<trunk::Sync> sync;
     };
     std::array<Link, capacity> links{};
     uint32_t serial = 0;
@@ -373,14 +383,160 @@ class Copies {
     uint64_t until = 0;
     std::vector<uint32_t> parts;
     static std::string tag(const Link& link) { return "#" + std::to_string(link.id); }
+    // Tant que le jeu conserve le véhicule, l'inventaire reste sur son
+    // propriétaire réel. Aucune copie de sac ni de transaction de vente.
+    static void reveal(Link& link) {
+        if (!link.stowed) return;
+        const auto v = link.entity;
+        link.stowed = false;
+        if (!v.valid() || !ENTITY::DOES_ENTITY_EXIST(v)
+            || !ENTITY::IS_ENTITY_A_VEHICLE(v) || game::model(v) != link.model) return;
+        ENTITY::SET_ENTITY_VISIBLE(v, TRUE);
+        ENTITY::SET_ENTITY_COLLISION(v, TRUE, TRUE, FALSE);
+        ENTITY::FREEZE_ENTITY_POSITION(v, FALSE);
+    }
+    static bool keep(Link& link) {
+        const auto v = link.entity;
+        if (ENTITY::GET_ENTITY_COLLISION_DISABLED(v) || ENTITY::IS_ENTITY_IN_AIR(v)
+            || ENTITY::IS_ENTITY_IN_WATER(v)) return false;
+        if (!ENTITY::IS_ENTITY_A_MISSION_ENTITY(v)) ENTITY::SET_ENTITY_AS_MISSION_ENTITY(v, TRUE, FALSE);
+        if (!ENTITY::IS_ENTITY_A_MISSION_ENTITY(v)) return false;
+        link.stowed = true;
+        ENTITY::FREEZE_ENTITY_POSITION(v, TRUE);
+        ENTITY::SET_ENTITY_COLLISION(v, FALSE, TRUE, FALSE);
+        ENTITY::SET_ENTITY_VISIBLE(v, FALSE);
+        if (ENTITY::IS_ENTITY_VISIBLE(v) || !ENTITY::GET_ENTITY_COLLISION_DISABLED(v)) {
+            reveal(link);
+            return false;
+        }
+        link.landing = {};
+        link.inspectAt = 0;
+        link.verifyAt = GetTickCount64() + 1000;
+        return true;
+    }
+    void equipment(Link& link, uint64_t now) {
+        link.gearAt = 0;
+        if (!trunks.entity || link.type == trunk::Kind::other) return;
+        link.gearAt = now + 2000;
+        if (trunk::official(link.entity)) return;
+        if (!trunks.apply(link.entity, link.model, link.type)) {
+            if (!link.warned) log("coffre " + tag(link) + " équipement différé, contrôle="
+                + (trunks.issue ? trunks.issue : "accès"));
+            link.warned = true;
+        } else if (!link.enabled) {
+            link.enabled = true;
+            log("coffre " + tag(link) + (link.type == trunk::Kind::bike ? " armes" : " équipement")
+                + " modèle=" + hex(link.model));
+        }
+    }
+    trunk::Kind vehicleKind(const Link& link) {
+        if (catalog && catalog->car(link.model)) return trunk::Kind::car;
+        return trunks.classify(link.entity, link.model);
+    }
+    void startEquipment(Link& link) {
+        if (!trunks.entity || !game::matches(link.entity, link.model)) return;
+        link.type = vehicleKind(link);
+        if (link.type == trunk::Kind::other)
+            log("coffre " + tag(link) + " modèle sans catégorie ni agencement=" + hex(link.model));
+        equipment(link, GetTickCount64());
+    }
+    void attachStorage(int slot, bool delivered) {
+        auto& link = links[slot];
+        if (!persist || !game::matches(link.entity, link.model) || trunk::official(link.entity)) return;
+        link.sync = std::make_shared<trunk::Sync>();
+        if (!link.sync->open(reports, slot, link.model, delivered, GetTickCount64())) return;
+        if (!delivered) {
+            auto cargo = trunk::Manifest::read(link.entity, nullptr, &writer);
+            if (cargo && cargo->readable()) link.sync->capture(*cargo, true);
+        }
+    }
+    void missingStored(int slot) {
+        const auto& link = links.at(slot);
+        const auto number = std::to_string(slot + 1);
+        const bool safe = savedCargo(slot, true);
+        log("exemplaire rangé absent " + tag(link) + " emplacement=" + number
+            + " modèle=" + hex(link.model) + (safe ? " coffre vérifié sur disque" : " coffre non garanti"));
+        forget(slot);
+        if (!safe) tell(fmt(T::CargoRisk, number));
+    }
 public:
     Workshop workshop;
+    trunk::Api trunks;
+    trunk::Writer writer;
+    bool persist = false;
+    const Names* catalog = nullptr;
+    fs::path reports;
+    void retire(int slot, uint64_t oldModel) {
+        if (!persist || !oldModel) return;
+        trunk::Archive file;
+        if (!file.open(reports, slot, oldModel) || !file.store({})) {
+            log("coffre persistant #" + std::to_string(slot + 1) + " ancienne sauvegarde non réinitialisée");
+            tell(t(T::CargoError));
+        }
+    }
+    bool changingCargo(Vehicle v) const {
+        for (const auto& link : links)
+            if (link.entity == v && link.sync && link.sync->restoring()) return true;
+        return false;
+    }
+    bool savedCargo(int slot, bool verifyDisk = false) const {
+        const auto& link = links.at(slot);
+        return link.sync && link.cargo && link.sync->covers(slot, link.model, *link.cargo, verifyDisk);
+    }
+    // Relevé à la demande, pas de parcours des inventaires à chaque image.
+    unsigned inspect(int slot, uint32_t expected) {
+        if (!expected || refresh(slot) != expected) return 0;
+        auto& link = links[slot];
+        const char* reason = "non applicable";
+        auto current = trunk::Manifest::read(link.entity, &reason, &writer);
+        if (!current) {
+            log("coffre " + tag(link) + " inventaire non vérifié, contrôle=" + reason);
+            return 0;
+        }
+        const auto count = current->count;
+        if (link.sync && current->readable()) link.sync->capture(*current, true);
+        const bool same = current == link.cargo;
+        const bool written = !same && current->write(reports, slot, link.model, link.cargo);
+        log("coffre " + tag(link) + " emplacement=" + std::to_string(slot + 1)
+            + " inventaire=" + hex(uint32_t(current->inventory))
+            + (current->storage ? " objets dans le coffre=" : " entrées non classées=") + std::to_string(count)
+            + (same ? " inchangé" : written ? " relevé écrit" : " sans fichier"));
+        link.cargo = std::move(current);
+        return count;
+    }
+    bool registered(int slot) const {
+        const auto& link = links.at(slot);
+        return id(slot) && trunk::official(link.entity);
+    }
+    unsigned observedCount(int slot) const {
+        const auto& cargo = links.at(slot).cargo;
+        return cargo ? cargo->count : 0;
+    }
+    bool keepForSession(int slot) const {
+        const auto& link = links.at(slot);
+        return link.cargo ? link.cargo->count != 0 : link.type == trunk::Kind::car;
+    }
+    uint32_t storedId(int slot) const {
+        const auto& link = links.at(slot);
+        return link.stowed ? link.id : 0;
+    }
+    void releaseStored() {
+        for (auto& link : links) {
+            if (link.sync && !link.stowed && !link.watchUntil && !link.sync->restoring()
+                && !link.sync->stopped() && game::matches(link.entity, link.model)) {
+                const auto live = trunk::Manifest::read(link.entity, nullptr, &writer);
+                if (live) link.sync->capture(*live, true);
+            }
+            reveal(link);
+        }
+    }
     uint32_t id(int slot) const {
         const auto& link = links.at(slot);
-        return link.watchUntil ? 0 : link.id;
+        return link.watchUntil || link.stowed ? 0 : link.id;
     }
     bool pending() const { return returning >= 0; }
     void forget(int slot) {
+        reveal(links.at(slot));
         workshop.forget(slot);
         links.at(slot) = {};
     }
@@ -395,7 +551,13 @@ public:
     }
     // Appelé uniquement après la validation de la fiche sur disque. Le suivi
     // de l'exemplaire au volant n'implique ni livraison ni retrait de traceur.
-    void record(int slot, Vehicle v, const Car& car) {
+    void record(int slot, Vehicle v, const Car& car, uint64_t oldModel = 0) {
+        const bool same = links[slot].entity == v && links[slot].model == car.model && !links[slot].watchUntil;
+        if (!same) {
+            retire(slot, oldModel);
+            for (int i = 0; i < capacity; ++i)
+                if (i != slot && links[i].entity == v && !links[i].watchUntil) retire(i, links[i].model);
+        }
         auto current = detach(v);
         forget(slot);
         if (!current.id || current.model != car.model) current = {v, car.model, ++serial};
@@ -404,12 +566,14 @@ public:
         current.retried = false;
         links[slot] = current;
         workshop.bind(slot, v, car.model, car.parts);
+        startEquipment(links[slot]);
+        if (!same || !links[slot].sync) attachStorage(slot, false);
         log("véhicule enregistré sorti " + tag(current) + " emplacement=" + std::to_string(slot + 1)
             + " référence=" + hex(v.a) + "/" + hex(v.b));
     }
     uint32_t refresh(int slot) {
         auto& link = links.at(slot);
-        if (link.watchUntil) return 0;
+        if (link.watchUntil || link.stowed) return 0;
         if (link.id && !game::matches(link.entity, link.model)) forget(slot);
         return link.id;
     }
@@ -418,16 +582,31 @@ public:
         workshop.forget(slot);
         auto& link = links.at(slot);
         link = {v, model, ++serial, GetTickCount64() + 1500, 0, {created + 1000, created + 4000, place}};
+        startEquipment(link);
+        attachStorage(slot, true);
         log("copie " + tag(link) + " emplacement=" + std::to_string(slot + 1)
             + " référence=" + hex(v.a) + "/" + hex(v.b));
     }
-    void recall(int slot, uint32_t expected, Store& store, bool retry = false) {
-        if (pending() || !expected || refresh(slot) != expected)
-            return tell(t(T::Gone));
+    bool parked(int slot, uint32_t expected, bool stored = false) {
+        // Le contrôle périodique a pu traiter la disparition depuis l'ouverture de la fiche.
+        if (stored && !storedId(slot)) return false;
+        if (pending() || !expected || (stored ? storedId(slot) : refresh(slot)) != expected) {
+            tell(t(T::Gone));
+            return false;
+        }
         auto& link = links[slot];
         const auto v = link.entity;
         const auto p = PLAYER::PLAYER_PED_ID();
-        if (!game::available(p)) return tell(t(T::Unavailable));
+        if (!game::available(p)) { tell(t(T::Unavailable)); return false; }
+        if (stored && !game::matches(v, link.model)) {
+            missingStored(slot);
+            return false;
+        }
+        if (trunk::official(v)) {
+            log("véhicule officiel protégé " + tag(link));
+            tell(t(T::Official));
+            return false;
+        }
         const bool aboard = PED::GET_VEHICLE_PED_IS_USING(p, FALSE) == v;
         const bool driver = VEHICLE::GET_PED_IN_VEHICLE_SEAT(v, -1).valid();
         const int passengers = VEHICLE::GET_VEHICLE_NUMBER_OF_PASSENGERS(v);
@@ -436,27 +615,97 @@ public:
             log("rappel refusé " + tag(link) + " joueur=" + std::to_string(aboard)
                 + " conducteur=" + std::to_string(driver) + " passagers=" + std::to_string(passengers)
                 + " siège libre=" + std::to_string(seatFree));
-            return tell(fmt(T::Occupants, tag(link)));
+            tell(fmt(T::Occupants, tag(link)));
+            return false;
         }
         const float speed = ENTITY::GET_ENTITY_SPEED(v);
         const int interior = INTERIOR::GET_INTERIOR_FROM_ENTITY(v);
         const bool attached = ENTITY::IS_ENTITY_ATTACHED(v) != FALSE;
         const bool visible = ENTITY::IS_ENTITY_VISIBLE(v) != FALSE;
-        if (!std::isfinite(speed) || std::abs(speed) > 0.5f || attached || interior > 0 || !visible) {
+        if (!std::isfinite(speed) || std::abs(speed) > 0.5f || attached || interior > 0 || (!visible && !stored)) {
             log("rappel refusé " + tag(link) + " vitesse=" + std::to_string(speed)
                 + " attache=" + std::to_string(attached) + " intérieur=" + std::to_string(interior)
                 + " visible=" + std::to_string(visible));
-            return tell(t(T::Park));
+            tell(t(T::Park));
+            return false;
+        }
+        return true;
+    }
+
+    // Déplacer l'exemplaire déjà sorti conserve son inventaire vivant.
+    // S'il a disparu, surtout ne pas livrer une copie vide à sa place.
+    bool bring(int slot, uint32_t expected, bool stored = false) {
+        if (!parked(slot, expected, stored)) return false;
+        auto& link = links[slot];
+        const auto p = PLAYER::PLAYER_PED_ID();
+        if (!game::onFoot(p)) { tell(t(T::Foot)); return false; }
+        if (!stored && link.type == trunk::Kind::other && vehicleKind(link) == trunk::Kind::other
+            && !(link.cargo && link.cargo->storage)) {
+            log("déplacement refusé, catégorie inconnue modèle=" + hex(link.model));
+            tell(t(T::WrongModel));
+            return false;
+        }
+        Vector3 pos{};
+        float heading = 0;
+        if (INTERIOR::GET_INTERIOR_FROM_ENTITY(p) > 0 || !game::findPlace(p, pos, heading)) {
+            tell(t(T::Blocked));
+            return false;
+        }
+        if (!stored) inspect(slot, expected);
+        if (link.id != expected) { tell(t(T::Gone)); return false; }
+        STREAMING::REQUEST_COLLISION_AT_COORD(pos);
+        ENTITY::_SET_ENTITY_COORDS_AND_HEADING_NO_OFFSET(link.entity, pos, heading, FALSE, FALSE, 0.f);
+        if (stored) {
+            reveal(link);
+            startEquipment(link);
+            log("sortie avec coffre " + tag(link) + " emplacement=" + std::to_string(slot + 1));
+        }
+        const auto now = GetTickCount64();
+        link.landing = {now + 1000, now + 4000, pos};
+        link.inspectAt = now + 1500;
+        log("déplacement " + tag(link) + " emplacement=" + std::to_string(slot + 1)
+            + " référence=" + hex(link.entity.a) + "/" + hex(link.entity.b));
+        return true;
+    }
+
+    void recall(int slot, uint32_t expected, Store& store, bool retry = false) {
+        if (!parked(slot, expected)) return;
+        auto& link = links[slot];
+        const auto v = link.entity;
+        const auto p = PLAYER::PLAYER_PED_ID();
+        if (link.sync && link.sync->pending()) return tell(t(T::CargoWait));
+        const auto observed = trunk::Manifest::read(v, nullptr, &writer);
+        // Si le contenu a changé depuis la confirmation ou la première
+        // tentative, ne jamais supprimer la voiture en arrière-plan.
+        if ((link.cargo && observed != link.cargo) || ((retry || !link.cargo) && observed && observed->count)) {
+            inspect(slot, expected);
+            return tell(t(T::CargoChanged));
         }
 
+        if (link.sync && observed && observed->readable() && !link.sync->restoring()
+            && !link.sync->stopped() && !link.sync->capture(*observed, true))
+            return tell(t(T::CargoError));
         if (!workshop.beforeRecall(v, store, retry))
             return tell(t(T::RecallError));
+
+        // Ne pas passer par DELETE_VEHICLE pour un coffre chargé, y compris
+        // si les objets de la berline n'ont pas pu être identifiés.
+        if (keepForSession(slot)) {
+            if (retry || !keep(link)) {
+                log("rangement avec coffre refusé " + tag(link));
+                return tell(t(T::CargoChanged));
+            }
+            log("rangement avec coffre " + tag(link) + " emplacement=" + std::to_string(slot + 1)
+                + " référence=" + hex(v.a) + "/" + hex(v.b));
+            return tell(t(savedCargo(slot) ? T::CargoSaved : T::Session));
+        }
 
         // DELETE_VEHICLE efface la référence passée en paramètre, pas forcément
         // le véhicule tout de suite. Conserver l'original pour vérifier la disparition.
         returning = slot;
         link.retried = retry;
         link.recalledBy = p;
+        link.inspectAt = 0;
         until = GetTickCount64() + 1300;
         alignas(16) Vehicle target = v;
         log("rappel " + tag(link) + " emplacement=" + std::to_string(slot + 1)
@@ -489,6 +738,22 @@ public:
         for (int i = 0; i < capacity; ++i) {
             auto& link = links[i];
             if (i == returning) continue;
+            if (link.stowed) {
+                if (now < link.verifyAt || !game::available(PLAYER::PLAYER_PED_ID())) continue;
+                link.verifyAt = now + 1000;
+                const auto v = link.entity;
+                if (!game::matches(v, link.model)) {
+                    missingStored(i);
+                } else if (trunk::official(v) || ENTITY::IS_ENTITY_VISIBLE(v)
+                           || !ENTITY::GET_ENTITY_COLLISION_DISABLED(v) || ENTITY::IS_ENTITY_ATTACHED(v)
+                           || VEHICLE::GET_PED_IN_VEHICLE_SEAT(v, -1).valid()
+                           || VEHICLE::GET_VEHICLE_NUMBER_OF_PASSENGERS(v) != 0) {
+                    reveal(link);
+                    log("rangement avec coffre interrompu " + tag(link));
+                    tell(t(T::CargoChanged));
+                }
+                continue;
+            }
             if (link.watchUntil) {
                 if (now >= link.watchUntil) { forget(i); continue; }
                 if (pending() || !ENTITY::DOES_ENTITY_EXIST(link.entity)) continue;
@@ -506,9 +771,30 @@ public:
                 }
                 continue;
             }
+            const bool gear = link.gearAt && now >= link.gearAt;
+            const bool sync = link.sync && !link.sync->stopped() && now >= link.sync->due;
+            const bool inspectNow = link.inspectAt && now >= link.inspectAt;
             const bool wake = link.landing.due && now >= link.landing.due;
             const bool check = link.checkAt && now >= link.checkAt;
-            if ((!wake && !check) || !refresh(i)) continue;
+            if ((!wake && !check && !gear && !inspectNow && !sync) || !refresh(i)) continue;
+            if (sync && game::available(PLAYER::PLAYER_PED_ID())) {
+                const char* reason = "véhicule protégé";
+                const auto reading = trunk::Manifest::read(link.entity, &reason, &writer);
+                link.sync->tick(now, link.entity, reading, reason, writer);
+            }
+            if (gear) equipment(link, now);
+            if (inspectNow) {
+                link.inspectAt = 0;
+                const auto pos = ENTITY::GET_ENTITY_COORDS(link.entity, FALSE);
+                if (!game::sane(pos) || std::hypot(pos.x - link.landing.origin.x, pos.y - link.landing.origin.y) > 4.f)
+                    log("déplacement non confirmé " + tag(link));
+                inspect(i, link.id);
+                if (!link.id) continue;
+            }
+            if ((wake || check) && trunk::official(link.entity)) {
+                link.checkAt = link.landing.due = 0;
+                continue;
+            }
             if (wake) link.landing.tick(link.entity, now, tag(link));
             if (!check) continue;
             const bool ok = game::readParts(link.entity, parts);
@@ -563,7 +849,7 @@ public:
         if (!game::onFoot(caller)) return tell(t(T::Foot));
         if (getHookFeature("spawnVehicle") != 1 || !game::vehicleModel(saved.model))
             return tell(t(T::WrongModel));
-        if (copies.pending() || copies.refresh(slot)) return tell(t(T::Already));
+        if (copies.pending() || copies.storedId(slot) || copies.refresh(slot)) return tell(t(T::Already));
         index = slot;
         car = saved;
         const auto removed = std::erase_if(car.parts, game::tracker);
@@ -612,8 +898,9 @@ public:
             return stop(t(T::Lost));
         }
         if (phase == Phase::settling) {
-            copies.track(index, copy, car.model, created, place);
+            if (trunk::official(copy)) return stop(t(T::Official));
             game::prepare(copy);
+            copies.track(index, copy, car.model, created, place);
             const bool ok = game::readParts(copy, current);
             game::strip(copy, current, ok);
             if (car.parts.empty()) {

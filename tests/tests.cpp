@@ -6,6 +6,8 @@
 #include <cstdio>
 #include <cmath>
 #include "buckme.hpp"
+#include "trunk.hpp"
+#include "restore.hpp"
 
 using namespace gl;
 namespace {
@@ -428,6 +430,7 @@ void features(const fs::path& dir) {
     frame(VK_END);
     frame(VK_RETURN);
     frame(VK_UP);
+    frame(VK_UP);
     frame(VK_RETURN);
     pay();
     stored.open(data);
@@ -609,6 +612,35 @@ void integration(const fs::path& dir) {
     assert(!m.wakes && m.requestsForGround == 2);
     assert(!m.tracker && m.owned && m.clean);
     assert(m.visible && m.installed == 2 && strstr(m.message, "3/3"));
+    m.official = true;
+    call();
+    assert(strstr(m.screen, "Enregistré par le jeu") && !strstr(m.screen, "Faire venir"));
+    assert(!m.deleteCalls && !m.moves && strstr(m.message, "garage"));
+    frame(VK_END);
+    m.official = false;
+    m.inventory = int(0xA2000001u);
+    m.items = 2;
+    call();
+    assert(strstr(m.screen, "Coffre conservé pour cette session"));
+    frame(VK_BACK);
+    frame(VK_GAMEPAD_DPAD_UP);
+    frame(VK_GAMEPAD_A);
+    assert(!m.locked && m.moves == 1 && !m.deleteCalls && m.spawns == 2);
+    m.airborne = false;
+    call();
+    frame(VK_DOWN);
+    frame(VK_RETURN);
+    assert(!m.locked && !m.visible && m.frozen && m.collisionOff && !m.deleteCalls);
+    frame(VK_END);
+    assert(strstr(m.screen, "Coffre  #1"));
+    frame(VK_RETURN);
+    assert(strstr(m.screen, "Faire venir avec le coffre") && !strstr(m.screen, "Libérer"));
+    frame(VK_RETURN);
+    assert(!m.locked && m.visible && !m.frozen && !m.collisionOff && !m.deleteCalls);
+    assert(m.moves == 2 && m.spawns == 2);
+    m.items = 0;
+    assert(fs::exists(data / "coffre-1.txt"));
+    puts("OK  Téléphone, protection, déplacement, rangement avec coffre et retour du même véhicule.");
     call();
     assert(m.spawns == 2 && strstr(m.screen, "Retirer le véhicule #1"));
     frame(VK_RETURN); // Annuler
@@ -789,6 +821,8 @@ void integration(const fs::path& dir) {
     assert(m.spawns == 1 && !m.deleteCalls);
     frame(VK_END);
     frame(VK_RETURN);
+    assert(strstr(m.screen, "Faire venir avec le coffre"));
+    frame(VK_UP); // déplacement de l'exemplaire déjà sorti
     frame(VK_UP);
     frame(VK_RETURN);
     frame(VK_DOWN);
@@ -838,11 +872,15 @@ int main() {
                                                + "-" + std::to_string(GetTickCount64()));
     assert(fs::create_directory(dir));
     storageTest(dir / L"test-disque");
+    trunktest::run(dir / L"test-coffre");
+    restoretest::run(dir / L"test-restauration");
+    restoretest::storedVehicleTest(dir / L"test-alerte-coffre");
     landingTest();
     recallTest(dir / L"test-rappel");
     workshopTest(dir / L"test-atelier");
     banktest::runTests(dir / L"test-buckme");
     integration(dir);
+    fs::remove(dir / L"GarageLibre/coffre-1.txt");
     for (auto sub : {L"GarageLibre", L"test-disque", L"test-rappel", L"test-atelier"}) {
         fs::remove(dir / sub / L"vehicules.gl");
         fs::remove(dir / sub / L"vehicules.gl.bak");

@@ -158,6 +158,88 @@ VH_API void nativePush64(uint64_t cell) { assert(n < 32); args[n++] = cell; }
 VH_API uint64_t* nativeCall() {
     memset(results, 0, sizeof results);
     switch (id) {
+    case 0xCB9B2320262E3240ull:
+    case 0x8E544E68210C0E4Full:
+        assert(n == 3 && args[2] == 0x05C88851);
+        results[0] = m.official;
+        break;
+    case 0xDEDA33888CCE42E0ull:
+    case 0xD7CA5AE9D45F5198ull:
+    case 0xEAFCEB0E8164EABFull:
+    case 0x53852E42645E00E9ull:
+        assert(n == 1 && args[0] == m.model);
+        results[0] = !m.missingType && (id == 0x53852E42645E00E9ull ? !m.bike : m.bike);
+        break;
+    case 0x3BA6786D32DAC86Eull:
+        assert(n == 2 && !m.official && args[0] == copy && m.inventory == -1);
+        ++m.inventoryRequests;
+        results[0] = true;
+        break;
+    case 0xE4281958371DFEECull:
+        assert(n == 2 && !m.official);
+        results[0] = uint32_t(m.inventory);
+        break;
+    case 0x966C9177B27F5C85ull:
+        assert(n == 1 && args[0] == uint32_t(m.inventory));
+        results[0] = true;
+        break;
+    case 0xB5AD4707FB5E74A2ull:
+        assert(n == 1 && args[0] == uint32_t(m.inventory));
+        results[0] = copy;
+        results[1] = copy + uint64_t(m.spawns) + int(m.wrongOwner);
+        break;
+    case 0x1CBF7518D855D957ull: {
+        assert(n == 3 && args[0] == uint32_t(m.inventory) && args[1] < 13);
+        ++m.inventoryReads;
+        if (args[1] == (m.schafter ? 0u : 4u)) {
+            auto* guid = reinterpret_cast<uint32_t*>(args[2]);
+            guid[0] = 0x80;
+            guid[2] = 1;
+            results[0] = true;
+        }
+        break;
+    }
+    case 0x3B546F7668FF1710ull:
+    case 0xD4C7C4BB3265B7A0ull: {
+        const bool root = id == 0x3B546F7668FF1710ull;
+        assert(n == 4 && args[0] == uint32_t(m.inventory));
+        if (!root && m.failChild) break;
+        auto* parent = reinterpret_cast<const uint32_t*>(args[1]);
+        auto* item = reinterpret_cast<uint32_t*>(args[root ? 2 : 3]);
+        if (m.schafter) {
+            // Schafter S, structures observées pour les emplacements 1 et 6.
+            const uint32_t i = root ? 1 : parent[2] == 1 ? 2 + uint32_t(args[2])
+                : parent[2] == 3 ? 4 : 5 + uint32_t(args[2]);
+            constexpr uint32_t keys[] = {0, 0x4f31c2d3, 0x7a2bba25, 0x53511513, 0xf8b3aa4, 0x8f07f1c7, 0x961ede90};
+            assert(i <= 6);
+            item[0] = 0x80;
+            item[2] = i;
+            item[4] = keys[i];
+            if (!root) memcpy(item + 5, parent, 16);
+            constexpr uint32_t slots[]{0, 0xdea71bfa, 0x5ff915fb, 0x23c538be, 0x4161789e, 0xe2f17c38, 0xe2f17c38};
+            item[9] = slots[i];
+            item[12] = i == 6 ? 20u : 1u;
+            item[14] = i == 1 ? 2u : i == 4 ? m.lootRows : uint32_t(i == 3 && m.items > 0);
+            results[0] = true;
+            break;
+        }
+        assert(parent[0] == 0x80 && (root ? args[3] : args[2]) == 0);
+        item[0] = 0x80;
+        item[2] = parent[2] + int(!root && !m.badChild);
+        item[4] = 0xCA00 + item[2];
+        if (!root) memcpy(item + 5, parent, 16);
+        item[9] = 0xDEADBEEF;
+        item[12] = item[2] == 3 ? 42 : 1;
+        item[14] = item[2] <= uint32_t(m.items) ? 1 : 0;
+        results[0] = true;
+        break;
+    }
+    case 0xA3DF0FC3F6E71CA9ull:
+        assert(n == 8 && !m.official && !m.inCar && !m.deleted && !m.rider && !m.driver);
+        assert(!m.attached && !m.inside && args[0] == copy && args[1] == copy + uint64_t(m.spawns));
+        memcpy(&m.pos, args + 2, sizeof m.pos);
+        ++m.moves;
+        break;
     case 0xF863094301664992ull:
         assert(n == 3 && (args[0] == 0 || args[0] == 2) && args[2] == 1);
         assert(args[1] == 0xFBD7B3E6u || args[1] == 0x6DB8C62Fu);
@@ -202,7 +284,19 @@ VH_API uint64_t* nativeCall() {
     case 0xAD4630A3414E9FF6ull: results[0] = m.collisionLoaded; break;
     case 0xB68DFF497791C813ull: results[0] = args[0] == copy && m.airborne; break;
     case 0x5F709C16F2C4A451ull: memcpy(results, &m.aboveGround, 4); break;
+    case 0xB24B442EEC7E6F09ull: results[0] = m.mission; break;
+    case 0xF0BA562555D0522Cull: results[0] = m.collisionOff; break;
+    case 0xF6BAC47309907DF6ull:
+        assert(n == 5 && m.frozen && m.mission);
+        m.collisionOff = !args[2];
+        break;
     case 0x294E68AB82610485ull:
+        if (args[2] || m.frozen) {
+            assert(n == 3 && m.mission && m.visible && !m.collisionOff);
+            m.frozen = !!args[2];
+            break;
+        }
+        [[fallthrough]];
     case 0x09931CBB0403BB8Cull:
     case 0x5EF7C058F31248D7ull:
     case 0x0F1DF8CF8EFCEE52ull:
@@ -273,6 +367,7 @@ VH_API uint64_t* nativeCall() {
     case 0x805BFB3500369134ull: results[0] = args[0] == original || m.visible; break;
     case 0x7D0DA88AD501AD08ull: results[0] = true; break;
     case 0xF7D1A79123E63D77ull:
+        m.mission = true;
         assert((args[0] == copy && args[1] == copy + uint64_t(m.spawns))
             || (args[0] == original && args[1] == original + 1));
         break;
@@ -288,7 +383,10 @@ VH_API uint64_t* nativeCall() {
         *v = {};
         break;
     }
-    case 0x37B27ED0E86B4B03ull: assert(args[0] == copy); m.visible = true; break;
+    case 0x37B27ED0E86B4B03ull:
+        assert(args[0] == copy && (args[2] || (m.mission && m.frozen && m.collisionOff)));
+        m.visible = args[2] || m.refuseHide;
+        break;
     case 0xFE1F80AD8D9CCCDAull:
     case 0xF8A2AA2669087595ull:
     case 0xE0EF4FFB6A7C23C7ull:

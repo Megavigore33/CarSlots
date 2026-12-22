@@ -99,6 +99,7 @@ class Store {
     Fleet fleet{};
     bool writable = false;
 
+public:
     enum class Read { missing, error, ok };
     static Read read(const fs::path& path, std::string& data) {
         HANDLE f = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
@@ -117,7 +118,6 @@ class Store {
         CloseHandle(f);
         return ok ? Read::ok : Read::error;
     }
-public:
     static bool atomicWrite(const fs::path& path, const std::string& data, Payment* payment = nullptr) {
         const bool bank = payment && payment->bank;
         if (bank && GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES) {
@@ -145,7 +145,6 @@ public:
         if (!bank || !payment->unresolved) DeleteFileW(tmp.c_str());
         return false;
     }
-public:
     bool recovered = false;
     const Car& operator[](int i) const { return fleet.at(i); }
     bool canWrite() const { return writable; }
