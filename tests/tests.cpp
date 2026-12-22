@@ -1,0 +1,856 @@
+#include "mock.hpp"
+#include "../src/game.hpp"
+#include "../src/names.hpp"
+#include "../src/payment.hpp"
+#include <cassert>
+#include <cstdio>
+#include <cmath>
+#include "buckme.hpp"
+
+using namespace gl;
+namespace {
+constexpr uint64_t buffalo = 0x4A107770FE63D53Aull;
+const Car saved{buffalo, {0xFFFF4321, 0x103, 0x104}};
+const Car upgraded{buffalo, {0xFFFF4321, 0x103, 0x105}};
+
+void storageTest(const fs::path& dir) {
+    assert(modelKey("BUFFALO") == buffalo);
+    assert(modelKey("tempesta") == 0xC5DFEB180225A12Aull);
+    assert(modelKey("player_story000_00") == 0x6B13B6B43F959856ull);
+    Fleet test{}, parsed{};
+    for (auto& car : test) {
+        car.model = UINT64_MAX;
+        car.parts.assign(maxParts, UINT32_MAX);
+    }
+    const auto full = encode(test);
+    assert(full.size() < 1024 * 1024);
+    assert(decode(full, parsed) && parsed == test);
+    assert(!decode(full.substr(0, full.size() - 3), parsed));
+    auto damaged = full;
+    damaged[50] = 'z';
+    assert(!decode(damaged, parsed));
+    assert(!decode("", parsed) && !decode("#", parsed));
+    auto invalid = header() + "0 f\n" + std::string(capacity - 1, '\n');
+    assert(!decode(invalid + "#" + hex(checksum(invalid)) + "\n", parsed));
+    Store a, b;
+    a.open(dir);
+    b.open(dir);
+    assert(a.used() == 0 && a.canWrite());
+    assert(!a.update(-1, saved) && !a.update(capacity, saved));
+    assert(!a.update(0, {0, {1}}) && !a.update(1, {1, {0}}));
+    assert(a.update(99, saved));
+    assert(!b.update(0, saved) && !b.canWrite());
+    assert(a.update(0, saved) && a.used() == 2);
+    b.open(dir);
+    assert(b[0] == saved && b[99] == saved);
+    std::ofstream(dir / L"vehicules.gl", std::ios::trunc) << "endommagé";
+    b.open(dir);
+    assert(!b.canWrite() && b.recovered && b.used() == 1 && b[99] == saved);
+    assert(!b.update(99, {}));
+    std::ofstream(dir / L"vehicules.gl.bak", std::ios::trunc) << "endommagé";
+    b.open(dir);
+    assert(!b.canWrite() && !b.recovered && b.used() == 0);
+    puts("OK  Format, 100 emplacements, limite de taille, sauvegarde de secours et conflit.");
+}
+
+Mock& m = *mockState();
+void landingTest() {
+    constexpr uint64_t created = 1000;
+    Store store;
+    auto delivery = [] {
+        m = Mock{};
+        m.visible = true;
+        m.spawned = buffalo;
+        m.spawns = 1;
+        m.pos = {10.f, 28.f, 31.10f};
+        Copies copies;
+        copies.track(0, Vehicle{92, 93}, buffalo, created, m.pos);
+        return copies;
+    };
+    auto copies = delivery();
+    copies.tick(created + 999, store);
+    assert(!m.wakes);
+    copies.tick(created + 1000, store);
+    assert(m.wakes == 1 && m.releasesOfPosition == 1 && !m.nudges);
+    copies.tick(created + 1349, store);
+    assert(m.wakes == 1);
+    copies.tick(created + 1350, store);
+    assert(m.wakes == 2 && m.nudges == 1 && std::abs(m.verticalSpeed + 0.35f) < 0.001f);
+    copies.tick(created + 6000, store);
+    assert(m.wakes == 2 && m.nudges == 1);
+
+    copies = delivery();
+    m.waiting = true;
+    copies.tick(created + 1000, store);
+    m.waiting = false;
+    m.collisionLoaded = false;
+    copies.tick(created + 1200, store);
+    assert(!m.wakes && m.requestsForGround == 2);
+    m.collisionLoaded = true;
+    copies.tick(created + 1400, store);
+    m.pos.z -= 0.2f;
+    copies.tick(created + 1750, store);
+    assert(m.wakes == 1 && !m.nudges);
+
+    copies = delivery();
+    m.airborne = false;
+    m.aboveGround = 0.4f;
+    copies.tick(created + 1000, store);
+    copies.tick(created + 1350, store);
+    assert(m.wakes == 2 && m.nudges == 1);
+    copies = delivery();
+    copies.tick(created + 1000, store);
+    m.onWheels = true;
+    copies.tick(created + 1350, store);
+    assert(m.wakes == 1 && !m.nudges);
+    for (int scenario = 0; scenario < 11; ++scenario) {
+        copies = delivery();
+        switch (scenario) {
+        case 0: m.onWheels = true; break;
+        case 1: m.speed = 4; break;
+        case 2: m.driver = true; break;
+        case 3: m.rider = true; break;
+        case 4: m.attached = true; break;
+        case 5: m.deleted = true; break;
+        case 6: m.spawned = 77; break;
+        case 7: ++m.spawns; break;
+        case 8: copies.forget(0); break;
+        case 9: m.inside = true; break;
+        case 10: m.pos.x += 2.f; break;
+        }
+        copies.tick(created + 1000, store);
+        copies.tick(created + 1500, store);
+        assert(!m.wakes && !m.nudges);
+    }
+    m = Mock{};
+    m.grade = 0.2f;
+    Vector3 place{};
+    float heading = 0;
+    assert(game::findPlace({23, 24}, place, heading));
+    assert(std::abs(place.z - 31.35f) < 0.001f && std::abs(m.firstProbe - 31.47f) < 0.001f);
+    puts("OK  Hauteur, pente, réveil à 1 s, descente de secours, chargement du sol et protections.");
+}
+
+void recallTest(const fs::path& dir) {
+    Store store;
+    store.open(dir);
+    assert(store.update(0, saved) && store.update(1, saved));
+    constexpr Vehicle source{90, 91}, delivered{92, 93};
+    const auto now = GetTickCount64();
+    auto returned = [&] {
+        m = Mock{};
+        m.visible = true;
+        m.spawned = buffalo;
+        m.spawns = 1;
+        m.installed = 2;
+        Copies copies;
+        copies.track(0, delivered, buffalo, now, {10, 28, 31.1f});
+        copies.workshop.bind(0, delivered, buffalo, saved.parts);
+        m.pos = {130, 540, 29};
+        copies.recall(0, 1, store);
+        assert(m.deleted && copies.pending());
+        copies.tick(now, store);
+        assert(!copies.pending() && !copies.id(0) && !copies.refresh(0));
+        copies.tick(now + 6000, store);
+        assert(!m.wakes && !m.trackerRemovals && m.deleteCalls == 1);
+        m.deleted = false;
+        m.pos = {10, 28, 31.1f};
+        return copies;
+    };
+    auto copies = returned();
+    copies.tick(now + 29000, store);
+    assert(m.deleted && m.deleteCalls == 2 && copies.pending());
+    copies.tick(now + 29001, store);
+    m.deleted = false;
+    copies.tick(now + 29500, store);
+    assert(!copies.pending() && copies.id(0) == 1 && m.deleteCalls == 2);
+    for (int test = 0; test < 14; ++test) {
+        copies = returned();
+        switch (test) {
+        case 0: m.driver = true; break;
+        case 1: m.rider = true; break;
+        case 2: m.attached = true; break;
+        case 3: m.speed = 2; break;
+        case 4: m.inside = true; break;
+        case 5: m.visible = false; break;
+        case 6: m.modPart = 0x105; break;
+        case 7: m.unreadable = true; break;
+        case 8: m.switched = true; break;
+        case 9: m.playerInCopy = m.inCar = true; break;
+        case 10: m.spawned = 42; break;
+        case 11: ++m.spawns; break; // Même modèle et première moitié de référence.
+        case 12: copies.forget(0); break;
+        case 13: break; // Fin de la surveillance.
+        }
+        copies.tick(now + (test == 13 ? 30000 : 29999), store);
+        assert(!copies.pending() && !m.deleted && m.deleteCalls == 1);
+        assert(copies.id(0) == (test < 10 ? 1u : 0u) && store[0] == saved);
+    }
+    copies = returned();
+    copies.record(0, source, saved);
+    const auto id = copies.id(0);
+    assert(id && id != 1);
+    copies.tick(now + 7000, store);
+    copies.recall(0, 1, store);
+    assert(m.deleteCalls == 1 && !m.originalGone);
+    copies.record(1, source, saved);
+    assert(!copies.id(0) && copies.id(1) == id);
+    copies.recall(1, id, store);
+    assert(m.originalGone && !m.deleted && m.deleteCalls == 2);
+    copies.tick(now + 7100, store);
+    copies = returned();
+    copies.track(0, delivered, buffalo, now + 7000, m.pos);
+    copies.tick(now + 7100, store);
+    assert(copies.id(0) == 2 && m.deleteCalls == 1 && !m.deleted);
+    puts("OK  Réapparition, délai de 30 s, tentative unique, identité, réaffectation et protections.");
+}
+
+void workshopTest(const fs::path& dir) {
+    language = 1;
+    m = Mock{};
+    m.inCar = true;
+    m.visible = true;
+    m.speed = 4;
+    m.originalTracker = 0x3A402C7E;
+    m.stockExtra = 0x201;
+    const Vehicle original{90, 91};
+    Workshop workshop;
+    Store store, disk;
+    store.open(dir);
+    m.emptyParts = true;
+    assert(store.update(0, {buffalo, {}}));
+    workshop.bind(0, original, buffalo, {});
+    assert(workshop.beforeRecall(original, store));
+    workshop.forget(0);
+    m.emptyParts = false;
+    assert(store.update(0, saved));
+    std::vector<uint32_t> parts;
+    assert(game::readParts(original, parts));
+    workshop.bind(0, original, buffalo, parts);
+    uint64_t now = 0;
+    auto cruise = [&](int n = 6) {
+        while (n-- > 0) workshop.tick(now += 650, store);
+        disk.open(dir);
+    };
+    m.reorder = true;
+    m.originalTracker = 0;
+    cruise();
+    assert(disk[0] == saved);
+    m.modPart = 0x105;
+    m.playerInCopy = true; // Même modèle, autre exemplaire.
+    m.spawned = buffalo;
+    m.installed = 2;
+    cruise();
+    m.playerInCopy = false;
+    m.inside = true;
+    cruise();
+    m.inside = false;
+    m.passenger = true;
+    cruise();
+    m.passenger = false;
+    m.speed = 0;
+    cruise();
+    assert(disk[0] == saved);
+    std::ifstream backup(dir / "vehicules.gl.bak", std::ios::binary);
+    Fleet prior{};
+    assert(decode(std::string(std::istreambuf_iterator<char>(backup), {}), prior) && prior[0].parts.empty());
+    backup.close();
+    m.speed = 3;
+    m.modPart = 0x106;
+    cruise(3);
+    m.modPart = 0x105;
+    cruise(3);
+    assert(disk[0] == saved);
+    m.unreadable = true;
+    cruise(1);
+    m.unreadable = false;
+    cruise(3);
+    assert(disk[0] == saved);
+    cruise(3);
+    assert(disk[0] == upgraded && strstr(m.message, "Modifications enregistrées"));
+    // Un changement externe doit empêcher le rappel de détruire une modification non sauvée.
+    assert(disk.update(1, saved));
+    m.modPart = 0x106;
+    assert(!workshop.beforeRecall(original, store));
+    disk.open(dir);
+    assert(disk[0] == upgraded && disk[1] == saved);
+    puts("OK  Atelier, stabilité, pièces d’usine, identité, aperçu en magasin et conflit disque.");
+}
+LPVOID host = nullptr, fiber = nullptr;
+HMODULE plugin = nullptr;
+void WINAPI run(LPVOID) { m.run(); std::abort(); }
+void frame(DWORD key = 0) {
+    m.screen[0] = 0;
+    m.drawn = -1;
+    m.locked = false;
+    m.blockX = false;
+    m.disabledX = 0;
+    if (key) m.keyboard(key, 1, 0, FALSE, FALSE, FALSE, FALSE);
+    SwitchToFiber(fiber);
+}
+void start(const fs::path& asi, bool phone = true, uint32_t version = build) {
+    m = Mock{};
+    m.host = host;
+    m.version = version;
+    m.allowPhone = phone;
+    plugin = LoadLibraryW(asi.c_str());
+    if (!plugin) printf("LoadLibrary erreur %lu\n", GetLastError());
+    assert(plugin && m.run && m.unload && m.keyboard);
+    fiber = CreateFiber(0, run, nullptr);
+    assert(fiber);
+    frame();
+}
+void stop() {
+    m.unload();
+    DeleteFiber(fiber);
+    assert(FreeLibrary(plugin) && !m.keyboard && !m.run && !m.tile && !m.tileSwap);
+}
+void poll(uint32_t event, uint32_t value, uint32_t channel = 0xC44A10D7, uint64_t ok = 1) {
+    uint64_t data[2]{event, value};
+    uint64_t args[2]{channel, reinterpret_cast<uint64_t>(data)};
+    m.watcher(0x0D8086C86FDC8EFCull, args, 2, &ok);
+}
+void call() {
+    frame(VK_END);
+    frame(VK_RETURN);
+    frame(VK_RETURN);
+}
+void frames(int count = 7) {
+    for (int i = 0; i < count; ++i) frame();
+}
+void confirmRecall() {
+    assert(strstr(m.screen, "Ranger le véhicule"));
+    frame(VK_RETURN);
+    assert(strstr(m.screen, "Retirer le véhicule") && strstr(m.screen, "contenu du coffre"));
+    frame(VK_DOWN);
+    frame(VK_RETURN);
+}
+void features(const fs::path& dir) {
+    const auto asi = dir / L"GarageLibre.asi", data = dir / L"GarageLibre";
+    fs::create_directory(dir);
+    fs::copy_file(L".build/sim/GarageLibre.asi", asi);
+    assert(baseFee(modelKey("schafters")) == 12150 && baseFee(modelKey("carbonizzare")) == 28300);
+    assert(baseFee(buffalo) == 8000 && baseFee(42) == 6000);
+    for (const auto& row : translations) {
+        const auto count = [](const char* value) {
+            assert(value && *value);
+            return std::count(value, value + strlen(value), '{');
+        };
+        for (auto value : row) assert(count(value) == count(row[0]));
+    }
+    start(asi);
+    assert(!m.dictionaries && !m.reads);
+    frame(VK_END);
+    assert(strstr(m.screen, "VÉHICULES PARTAGÉS") && strstr(m.screen, "O   Options"));
+    assert(m.tileSwap == 77 && m.logoDraws == 1);
+    assert(m.blockX && m.disabledX == 15);
+    frame(VK_GAMEPAD_X);
+    assert(strstr(m.screen, "Enregistrement immersif") && strstr(m.screen, "Désactivé"));
+    assert(m.blockX && m.disabledX == 15);
+    frame(VK_GAMEPAD_X);
+    assert(strstr(m.screen, "VÉHICULES PARTAGÉS") && m.blockX && m.disabledX == 15);
+    frame(VK_BACK);
+    frame(VK_GAMEPAD_X);
+    assert(!m.locked && !m.blockX && !m.disabledX);
+    frame(VK_END);
+    frame(VK_GAMEPAD_X);
+    for (int i = 0; i < languageCount; ++i) {
+        frame(VK_RIGHT);
+        assert(strstr(m.screen, languageNames[i]));
+        assert(strstr(m.screen, translations[unsigned(T::Immersive)][i]));
+    }
+    frame(VK_RIGHT);
+    assert(strstr(m.screen, "Jeu · Français"));
+    frame(VK_RIGHT);
+    frame(VK_DOWN);
+    frame(VK_RETURN);
+    assert(strstr(m.screen, "Immersive registration") && strstr(m.screen, "‹  On"));
+    stop();
+    const auto folder = dir / "loose/CarSlots/stream";
+    fs::create_directories(folder);
+    std::ofstream(folder / "carslots.ztd") << "test";
+    start(asi);
+    Sleep(230);
+    frame(VK_END);
+    assert(m.dictionaries == 2 && m.icon == modelKey("app_icon_carslots") && m.swapped == m.icon && !m.tileSwap);
+    assert(strstr(m.screen, "SHARED VEHICLES"));
+    frame('O');
+    frame(VK_LEFT);
+    frame(VK_BACK);
+    assert(strstr(m.screen, "VÉHICULES PARTAGÉS"));
+    frame(VK_END);
+    m.lang = 2;
+    frame(VK_END);
+    assert(strstr(m.screen, "GEMEINSAME FAHRZEUGE"));
+    frame(VK_END);
+    m.lang = 1;
+    frame(VK_END);
+    puts("OK  13 langues, mode automatique, préférences et icône facultative.");
+    m.inCar = true;
+    m.money = 8000;
+    frame(VK_RETURN);
+    assert(strstr(m.screen, "Payer $8 000") && !m.charges);
+    frame(VK_RETURN); // Annulation par défaut.
+    assert(!fs::exists(data / "vehicules.gl") && !m.charges);
+    const auto pay = [] { frame(VK_DOWN); frame(VK_RETURN); };
+    frame(VK_RETURN);
+    m.money = 7999; // Nouvelle vérification au débit.
+    pay();
+    assert(strstr(m.message, "insuffisantes") && m.money == 7999 && !m.charges);
+    m.money = -1;
+    frame(VK_RETURN);
+    assert(strstr(m.message, "indisponible"));
+    m.money = 8000;
+    frame(VK_RETURN);
+    m.model = modelKey("carbonizzare");
+    pay();
+    assert(strstr(m.message, "annulé") && !m.charges);
+    m.model = buffalo;
+    m.failPayment = true;
+    frame(VK_RETURN);
+    pay();
+    assert(strstr(m.message, "refusé") && !fs::exists(data / "vehicules.gl"));
+    m.failPayment = false;
+    frame(VK_RETURN);
+    pay();
+    Store stored;
+    stored.open(data);
+    assert(!m.locked && stored[0] == saved && m.charges == 1 && m.money == 0);
+    frame(VK_END);
+    assert(strstr(m.screen, "Sorti  #1"));
+    frame(VK_RETURN);
+    frame(VK_DOWN);
+    frame(VK_RETURN);
+    m.model = modelKey("carbonizzare");
+    pay();
+    stored.open(data);
+    assert(!m.locked && stored[0].model == m.model && !m.money && m.charges == 1);
+    frame(VK_END);
+    frame(VK_RETURN);
+    frame(VK_UP);
+    frame(VK_RETURN);
+    pay();
+    stored.open(data);
+    assert(stored.used() == 0 && !m.money && !m.refunds);
+    m.money = 30000;
+    // Le fichier reste lisible mais Windows refuse son remplacement après le débit.
+    HANDLE handle = CreateFileW((data / "vehicules.gl").c_str(), GENERIC_READ, FILE_SHARE_READ,
+                                nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    assert(handle != INVALID_HANDLE_VALUE);
+    frame(VK_RETURN);
+    pay();
+    CloseHandle(handle);
+    stored.open(data);
+    assert(stored.used() == 0 && m.charges == 2 && m.refunds == 1 && m.money == 30000);
+    assert(!strstr(m.screen, "Sorti  #"));
+    m.model = 42;
+    frame(VK_RETURN);
+    assert(strstr(m.screen, "Payer $6 000") && !strstr(m.screen, "WAiNK"));
+    assert(m.blockX && m.disabledX == 15);
+    frame(VK_UP);
+    frame(VK_UP);
+    frame(VK_RETURN);
+    assert(strstr(m.screen, "VÉHICULES PARTAGÉS") && m.charges == 2);
+    frame(VK_RETURN);
+    pay();
+    stored.open(data);
+    assert(!m.locked && m.charges == 3 && m.money == 24000 && stored[0].model == 42);
+    frame(VK_END);
+    frame('O');
+    frame(VK_DOWN);
+    frame(VK_LEFT);
+    frame(VK_BACK);
+    const int reads = m.reads;
+    frame(VK_DOWN);
+    frame(VK_RETURN);
+    stored.open(data);
+    assert(!m.locked && m.reads == reads && m.charges == 3 && stored.used() == 2);
+    frame(VK_END);
+    const auto out = strstr(m.screen, "Sorti  #3");
+    assert(out && !strstr(out + 1, "Sorti  #"));
+    frame(VK_RETURN);
+    assert(strstr(m.screen, "Ranger le véhicule #3"));
+    frame(VK_BACK);
+    frame(VK_UP);
+    frame(VK_RETURN);
+    assert(strstr(m.screen, "Appeler le véhicule"));
+    stop();
+    assert(!m.swapped);
+    for (auto file : {"options.ini", "vehicules.gl", "vehicules.gl.bak"}) fs::remove(data / file);
+    fs::remove(data);
+    fs::remove(folder / "carslots.ztd");
+    fs::remove(folder);
+    fs::remove(folder.parent_path());
+    fs::remove(dir / "loose");
+    fs::remove(asi);
+    fs::remove(dir);
+    puts("OK  Solde exact, fonds insuffisants, changement de modèle, annulation, refus, débit unique,");
+    puts("    remboursement sur erreur disque, remplacement, suppression, forfait 6 000 $, X et mode gratuit.");
+}
+
+void integration(const fs::path& dir) {
+    const auto asi = dir / L"GarageLibre.asi", data = dir / L"GarageLibre";
+    fs::copy_file(L".build/sim/GarageLibre.asi", asi);
+    fs::create_directory(dir / "Kerosene");
+    std::ofstream(dir / "Kerosene/vehicles.txt") << "Muscle|buffalo||title=Buffalo\n";
+    host = ConvertThreadToFiber(nullptr);
+    assert(host);
+    start(asi, true, 1234);
+    assert(strstr(m.message, "1.0.2.1") && !m.watcher && !m.tile);
+    stop();
+    start(asi);
+    assert(m.watcher && m.tile);
+    constexpr uint32_t focus = 0x984750E7, select = 0xB841988C, launch = 0xE15DE0A1;
+    poll(focus, m.tile, 12);
+    poll(select, launch);
+    frame();
+    assert(!m.locked);
+    poll(focus, m.tile);
+    poll(focus, 0xA4FEB6F7);
+    poll(select, launch);
+    frame();
+    assert(!m.locked);
+    poll(focus, m.tile);
+    poll(select, 0x1234);
+    poll(select, launch, 0xC44A10D7, 0);
+    frame();
+    assert(!m.locked && strstr(m.screen, "Car Slots"));
+    poll(select, launch);
+    frame(VK_GAMEPAD_A);
+    assert(m.locked && strstr(m.screen, "Page 1 / 10") && strstr(m.screen, "Car Slots"));
+    Sleep(270);
+    frame(VK_GAMEPAD_DPAD_LEFT);
+    assert(strstr(m.screen, "Page 10 / 10"));
+    frame(VK_GAMEPAD_DPAD_RIGHT);
+    frame(VK_GAMEPAD_A);
+    assert(strstr(m.message, "volant"));
+    m.inCar = true;
+    m.passenger = true;
+    frame(VK_RETURN);
+    assert(strstr(m.message, "conducteur"));
+    m.passenger = false;
+    m.speed = 10;
+    frame(VK_RETURN);
+    assert(strstr(m.message, "Arrête"));
+    m.speed = 0;
+    m.unreadable = true;
+    frame(VK_RETURN);
+    assert(strstr(m.message, "illisibles") && !fs::exists(data / L"vehicules.gl"));
+    m.unreadable = false;
+    frame(VK_RETURN);
+    assert(!m.locked && strstr(m.message, "Buffalo"));
+    Store check;
+    check.open(data);
+    assert(check.used() == 1 && check[0] == saved);
+    frame(VK_END);
+    assert(strstr(m.screen, "Sorti  #1"));
+    frame(VK_RETURN);
+    confirmRecall();
+    assert(!m.deleteCalls && !m.spawns && strstr(m.message, "occupants"));
+    m.inCar = false;
+    confirmRecall();
+    frame();
+    assert(m.originalGone && m.deleteCalls == 1 && !m.spawns && strstr(m.message, "rangé"));
+    check.open(data);
+    assert(check[0] == saved && !m.trackerRemovals && !m.owned && !m.wakes);
+    stop();
+    puts("OK  Chargement ASI, événements téléphone, manette, capture et refus.");
+
+    start(asi, false);
+    assert(!m.tile && strstr(m.message, "Fin"));
+    m.picture = -2;
+    frame(VK_END);
+    assert(strstr(m.screen, "Chargement") && m.drawn == -1);
+    assert("game-preview:v/" + hex(modelKey("grid_sml_l_veh_buffalo")) == m.imagePath);
+    m.picture = 0;
+    Sleep(130);
+    frame();
+    assert(m.drawn == 0 && m.requests == 2);
+    frame(VK_DOWN);
+    assert(m.drawn == -1 && !strstr(m.screen, "APERÇU"));
+    m.picture = -1;
+    m.thumb = -2;
+    frame(VK_UP);
+    assert(m.drawn == -1 && hex(buffalo) == m.thumbKey);
+    m.thumb = 8;
+    Sleep(130);
+    frame();
+    assert(m.drawn == 8);
+    frame(VK_DOWN);
+    m.thumb = -1;
+    frame(VK_UP);
+    assert(m.drawn == -1 && strstr(m.screen, "Aperçu indisponible"));
+    frame(VK_END);
+    puts("OK  Aperçu différé, texture zéro, ligne libre, vignette de secours et absence d’image.");
+    m.inCar = true;
+    call();
+    assert(strstr(m.message, "pied") && m.spawns == 0);
+    m.inCar = false;
+    m.full = true;
+    frame(VK_RETURN);
+    frame();
+    assert(m.spawns == 0 && m.releases == 1 && strstr(m.message, "place"));
+    m.full = false;
+    m.failSpawn = true;
+    call();
+    frame();
+    frame();
+    assert(m.spawns == 1 && m.releases == 2 && strstr(m.message, "refusée"));
+    m.failSpawn = false;
+    m.ground = 34.8f;
+    m.loaded = false;
+    call();
+    frame();
+    assert(m.requested == buffalo && m.spawns == 1);
+    m.loaded = true;
+    for (int i = 0; i < 7; ++i) frame();
+    assert(m.spawns == 2 && m.releases == 3 && m.spawned == buffalo);
+    assert(std::abs(m.pos.z - 35.90f) < 0.001f && m.pos.y == 28);
+    assert(!m.wakes && m.requestsForGround == 2);
+    assert(!m.tracker && m.owned && m.clean);
+    assert(m.visible && m.installed == 2 && strstr(m.message, "3/3"));
+    call();
+    assert(m.spawns == 2 && strstr(m.screen, "Retirer le véhicule #1"));
+    frame(VK_RETURN); // Annuler
+    assert(m.deleteCalls == 0);
+    m.driver = true;
+    confirmRecall();
+    assert(strstr(m.message, "occupants"));
+    m.driver = false;
+    m.rider = true;
+    confirmRecall();
+    m.rider = false;
+    m.speed = 7;
+    confirmRecall();
+    m.speed = 0;
+    m.inside = true;
+    confirmRecall();
+    m.inside = false;
+    m.attached = true;
+    confirmRecall();
+    m.attached = false;
+    m.playerInCopy = true;
+    m.inCar = true;
+    confirmRecall();
+    assert(!m.deleteCalls);
+    // Réenregistrer la même voiture ne doit pas faire perdre le lien.
+    frame(VK_DOWN);
+    frame(VK_RETURN);
+    frame(VK_DOWN);
+    frame(VK_RETURN);
+    m.playerInCopy = false;
+    m.inCar = false;
+    frame(VK_END);
+    assert(strstr(m.screen, "Sorti  #1"));
+    frame(VK_RETURN);
+    m.unreadable = true;
+    confirmRecall();
+    assert(!m.deleteCalls && strstr(m.message, "Rangement annulé"));
+    m.unreadable = false;
+    m.emptyParts = true;
+    confirmRecall();
+    assert(!m.deleteCalls && strstr(m.message, "Rangement annulé"));
+    m.emptyParts = false;
+    m.refuseDelete = true;
+    confirmRecall();
+    assert(m.deleteCalls == 1 && !m.deleted);
+    Sleep(1360);
+    frame();
+    assert(strstr(m.message, "non confirmé"));
+    m.refuseDelete = false;
+    m.modPart = 0x105;
+    frame(VK_END);
+    frame(VK_RETURN);
+    confirmRecall();
+    frame();
+    assert(m.deleteCalls == 2 && m.deleted && strstr(m.message, "rangé"));
+    check.open(data);
+    assert(check[0] == upgraded);
+    m.modPart = 0x104;
+    m.noGround = true;
+    m.tracker = 0xBCD8A25F;
+    call();
+    frames();
+    assert(m.spawns == 3 && std::abs(m.pos.z - 31.10f) < 0.001f && !m.tracker);
+    assert(strstr(m.message, "Copie #2"));
+    assert(m.modPart == 0x105);
+    m.inCar = m.playerInCopy = true;
+    m.speed = 8;
+    m.modPart = 0x104;
+    for (int i = 0; i < 5; ++i) { Sleep(650); frame(); }
+    m.speed = 0;
+    m.inCar = m.playerInCopy = false;
+    check.open(data);
+    assert(check[0] == saved && strstr(m.message, "Modifications enregistrées"));
+    frame(VK_END);
+    frame(VK_RETURN);
+    assert(strstr(m.screen, "Ranger le véhicule #2"));
+    // Un changement de modèle entre l'ouverture et la confirmation annule le rappel.
+    m.spawned = 17;
+    confirmRecall();
+    assert(m.deleteCalls == 2 && strstr(m.message, "plus disponible"));
+    frame(VK_RETURN);
+    frame(VK_DOWN);
+    frame(VK_RETURN);
+    frame(VK_RETURN); // Annuler par défaut
+    frame(VK_DOWN);
+    frame(VK_RETURN);
+    assert(strstr(m.screen, "Effacer"));
+    frame(VK_GAMEPAD_B);
+    check.open(data);
+    assert(check[0] == saved);
+    frame(VK_RETURN);
+    frame(VK_DOWN);
+    frame(VK_RETURN);
+    check.open(data);
+    assert(check.canWrite() && !check.used());
+    assert(fs::exists(data / L"vehicules.gl.bak"));
+    stop();
+    puts("OK  Placement en pente, secours, pièces, identification, rappel protégé et suppression.");
+
+    start(asi);
+    m.originalTracker = 0x3A402C7E;
+    m.inCar = true;
+    frame(VK_END);
+    frame(VK_RETURN);
+    m.model = 0xC5DFEB180225A12Aull;
+    frame(VK_END);
+    frame(VK_RETURN);
+    frame(VK_DOWN);
+    frame(VK_RETURN);
+    frame(VK_DOWN);
+    frame(VK_RETURN);
+    check.open(data);
+    assert(check[0].model == m.model && check.used() == 1 && check[0].parts.back() == 0x3A402C7E);
+    m.inCar = false;
+    frame(VK_END);
+    assert(strstr(m.screen, "Sorti  #2"));
+    frame(VK_RETURN);
+    confirmRecall();
+    frame();
+    assert(m.originalGone && m.deleteCalls == 1 && !m.trackerRemovals && m.originalTracker == 0x3A402C7E);
+    m.refusedPart = true;
+    m.occupied = 1;
+    m.highProbeOnly = true;
+    call();
+    frames();
+    assert(strstr(m.message, "2/3") && m.pos.y == 32 && m.probes == 4);
+    assert(m.trackerRemovals == 1 && !m.tracker);
+    m.tracker = 0x6CFDDD3E;
+    Sleep(1550);
+    frame();
+    assert(m.wakes == 1 && m.gravity == 1 && m.dynamic == 1 && m.releasesOfPosition == 1);
+    m.onWheels = true;
+    assert(m.trackerRemovals == 2 && !m.tracker);
+    m.tracker = 0x8BC8BE8D;
+    Sleep(3550);
+    frame();
+    assert(m.trackerRemovals == 3 && !m.tracker && !m.nudges);
+    Sleep(420);
+    frame();
+    poll(focus, m.tile);
+    poll(select, launch);
+    frame();
+    assert(strstr(m.screen, "Sorti  #3"));
+    Sleep(270);
+    frame(VK_GAMEPAD_A);
+    confirmRecall();
+    frame();
+    assert(m.deleted && m.deleteCalls == 2);
+    check.open(data);
+    assert(check[0].parts.back() == 0x3A402C7E);
+    m.ground = 55.f;
+    m.highProbeOnly = false;
+    call();
+    frames();
+    assert(m.spawns == 1 && strstr(m.message, "place"));
+    m.ground = 30;
+    m.tracker = 0x2147F71C;
+    m.refuseRemoval = true;
+    call();
+    frames();
+    Sleep(1550);
+    frame();
+    Sleep(3550);
+    frame();
+    Sleep(450);
+    frame();
+    assert(strstr(m.message, "toujours détecté") && m.spawns == 2);
+    puts("OK  Traceurs de la fiche, de série et tardifs, rappel par téléphone, refus entre étages.");
+    stop();
+
+    // Séquence observée en 0.5.1 : livrer, libérer la fiche, puis enregistrer
+    // de nouveau la voiture au volant. La commande suivante doit la ranger.
+    start(asi);
+    m.model = check[0].model;
+    call();
+    frames();
+    const auto origin = m.pos;
+    assert(m.spawns == 1 && !m.deleteCalls);
+    frame(VK_END);
+    frame(VK_RETURN);
+    frame(VK_UP);
+    frame(VK_RETURN);
+    frame(VK_DOWN);
+    frame(VK_RETURN);
+    assert(!m.deleted && !m.deleteCalls && !strstr(m.screen, "Sorti  #"));
+    m.playerInCopy = m.inCar = true;
+    frame(VK_RETURN);
+    assert(!m.locked && strstr(m.message, "enregistré"));
+    m.pos.y += 80.f;
+    m.playerInCopy = m.inCar = false;
+    frame(VK_END);
+    assert(strstr(m.screen, "Sorti  #2"));
+    frame(VK_RETURN);
+    confirmRecall();
+    frame();
+    assert(m.spawns == 1 && m.deleted && m.deleteCalls == 1);
+    m.pos = origin;
+    m.deleted = false;
+    frames();
+    assert(m.deleted && m.deleteCalls == 2 && m.spawns == 1);
+    frame(VK_END);
+    assert(!strstr(m.screen, "Sorti  #"));
+    frame(VK_RETURN);
+    assert(strstr(m.screen, "Appeler le véhicule"));
+    check.open(data);
+    assert(check.used() == 1 && check[0].model == m.model);
+    stop();
+    puts("OK  Fiche libérée, même voiture réenregistrée et rangée, retour au départ sans double livraison.");
+
+    start(asi);
+    m.model = check[0].model;
+    m.loaded = false;
+    call();
+    frame();
+    assert(!m.spawns && !m.releases);
+    stop();
+    assert(m.releases == 1);
+    features(dir / "features");
+    assert(ConvertFiberToThread());
+    puts("OK  Remplacement confirmé, pièces manquantes, déchargement pendant un appel.");
+}
+} // namespace
+
+int main() {
+    SetConsoleOutputCP(CP_UTF8);
+    auto dir = fs::absolute(L".build/sim") / ("trial-" + std::to_string(GetCurrentProcessId())
+                                               + "-" + std::to_string(GetTickCount64()));
+    assert(fs::create_directory(dir));
+    storageTest(dir / L"test-disque");
+    landingTest();
+    recallTest(dir / L"test-rappel");
+    workshopTest(dir / L"test-atelier");
+    banktest::runTests(dir / L"test-buckme");
+    integration(dir);
+    for (auto sub : {L"GarageLibre", L"test-disque", L"test-rappel", L"test-atelier"}) {
+        fs::remove(dir / sub / L"vehicules.gl");
+        fs::remove(dir / sub / L"vehicules.gl.bak");
+        fs::remove(dir / sub);
+    }
+    fs::remove(dir / L"Kerosene/vehicles.txt");
+    fs::remove(dir / L"Kerosene");
+    fs::remove(dir / L"GarageLibre.asi");
+    fs::remove(dir);
+    puts("Tous les tests hors jeu ont réussi.");
+}
