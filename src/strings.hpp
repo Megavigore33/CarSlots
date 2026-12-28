@@ -25,7 +25,7 @@ enum class T {
     Stay, Slow, Blocked, Denied, Lost, Bare, NoParts,
     Delivered, ReadError, NoReplace, WriteError, Saved, ClearError, Cleared,
     Recovered, DataError, NoPhone, Version, Path, Disabled, BankLow, BankCheck,
-    Official, Bring, Session, Stored, CargoChanged, Protected,
+    Official, RemoveSold, SaleHint, SaleWarn, Sold, Session, OneBag, ManyBags, TempHold, CargoChanged, Protected,
     CargoSaved, CargoReady, CargoWait, CargoError, CargoRisk, Count
 };
 inline constexpr const char* translations[][languageCount] = {
@@ -1469,20 +1469,65 @@ inline constexpr const char* translations[][languageCount] = {
         "Vehículo registrado en el juego. Usa su garaje.",
         "车辆已在游戏中登记。请使用原车库。"
     },
-    { // Bring
-        "Bring here with trunk contents",
-        "Faire venir avec le coffre",
-        "Mit Kofferrauminhalt herholen",
-        "Chiama con il contenuto del bagagliaio",
-        "Traer con el contenido del maletero",
-        "Trazer com o conteúdo do porta-malas",
-        "Sprowadź wraz z zawartością bagażnika",
-        "Доставить с содержимым багажника",
-        "트렁크 속 물품과 함께 부르기",
-        "連同後車廂物品一起叫來",
-        "荷物ごと車両を呼ぶ",
-        "Traer con el contenido de la cajuela",
-        "连同后备厢物品一起叫来"
+    { // RemoveSold
+        "Remove sold vehicles",
+        "Retirer les véhicules vendus",
+        "Verkaufte Fahrzeuge entfernen",
+        "Rimuovi veicoli venduti",
+        "Quitar vehículos vendidos",
+        "Remover veículos vendidos",
+        "Usuń sprzedane pojazdy",
+        "Удалять проданные машины",
+        "판매한 차량 삭제",
+        "移除已出售的車輛",
+        "売却済みの車両を削除",
+        "Eliminar vehículos vendidos",
+        "移除已出售的载具"
+    },
+    { // SaleHint
+        "A sale clears the slot and saved loot.",
+        "Une vente efface la fiche et son butin.",
+        "Verkauf löscht Eintrag und Beute.",
+        "La vendita elimina la scheda e il bottino.",
+        "La venta borra la ficha y el botín.",
+        "A venda apaga a ficha e o saque.",
+        "Sprzedaż usuwa wpis i łup.",
+        "Продажа удаляет запись и добычу.",
+        "판매 시 등록 정보와 전리품이 삭제됩니다.",
+        "出售會清除紀錄與戰利品。",
+        "売却すると登録と戦利品が消えます。",
+        "Al vender se borran la ficha y el botín.",
+        "出售将清除记录和战利品。"
+    },
+    { // SaleWarn
+        "Slot {} — Selling this vehicle will clear the slot and its loot.",
+        "Emplacement {} — Vendre ce véhicule effacera la fiche et son butin.",
+        "Platz {} — Ein Verkauf löscht den Eintrag und die Beute.",
+        "Posto {} — La vendita elimina la scheda e il bottino.",
+        "Plaza {} — Vender el vehículo borrará la ficha y el botín.",
+        "Vaga {} — Vender o veículo apagará a ficha e o saque.",
+        "Miejsce {} — Sprzedaż usunie wpis pojazdu i łup.",
+        "Ячейка {} — Продажа удалит запись и добычу.",
+        "슬롯 {} — 판매하면 차량 등록 정보와 전리품이 삭제됩니다.",
+        "車位 {} — 出售將清除車輛紀錄與戰利品。",
+        "スロット {} — 売却すると車両の登録と戦利品が消えます。",
+        "Espacio {} — Vender el vehículo borrará la ficha y el botín.",
+        "车位 {} — 出售将清除载具记录和战利品。"
+    },
+    { // Sold
+        "Vehicle sold. Slot {} cleared.",
+        "Véhicule vendu. Emplacement {} libéré.",
+        "Fahrzeug verkauft. Platz {} frei.",
+        "Veicolo venduto. Posto {} libero.",
+        "Vehículo vendido. Plaza {} libre.",
+        "Veículo vendido. Vaga {} livre.",
+        "Pojazd sprzedany. Miejsce {} wolne.",
+        "Машина продана. Ячейка {} свободна.",
+        "차량 판매 완료. 슬롯 {}이 비었습니다.",
+        "車輛已出售，車位 {} 已清空。",
+        "売却しました。スロット {} が空きました。",
+        "Vehículo vendido. Espacio {} libre.",
+        "载具已出售，车位 {} 已清空。"
     },
     { // Session
         "Trunk kept for this session only.",
@@ -1499,9 +1544,50 @@ inline constexpr const char* translations[][languageCount] = {
         "Cajuela conservada solo durante esta sesión.",
         "后备厢物品仅在当前游戏期间保留。"
     },
-    { // Stored
-        "Trunk", "Coffre", "Gepäck", "Bagagliaio", "Maletero", "Porta-malas",
-        "Bagażnik", "Багажник", "트렁크", "後車廂", "トランク", "Cajuela", "后备厢"
+    { // OneBag
+        "{} bag in trunk",
+        "{} sac dans le coffre",
+        "{} Tasche im Kofferraum",
+        "{} borsa nel bagagliaio",
+        "{} bolsa en el maletero",
+        "{} bolsa no porta-malas",
+        "{} torba w bagażniku",
+        "{} сумка в багажнике",
+        "트렁크에 가방 {}개",
+        "後車廂有 {} 個袋子",
+        "トランクにバッグ{}個",
+        "{} bolsa en la cajuela",
+        "后备厢有 {} 个袋子"
+    },
+    { // ManyBags
+        "{} bags in trunk",
+        "{} sacs dans le coffre",
+        "{} Taschen im Kofferraum",
+        "{} borse nel bagagliaio",
+        "{} bolsas en el maletero",
+        "{} bolsas no porta-malas",
+        "{} toreb w bagażniku",
+        "{} сумок в багажнике",
+        "트렁크에 가방 {}개",
+        "後車廂有 {} 個袋子",
+        "トランクにバッグ{}個",
+        "{} bolsas en la cajuela",
+        "后备厢有 {} 个袋子"
+    },
+    { // TempHold
+        "Temporary vehicle. Record kept.",
+        "Véhicule temporaire. Fiche conservée.",
+        "Temporäres Fahrzeug. Eintrag bleibt.",
+        "Veicolo temporaneo. Scheda conservata.",
+        "Vehículo temporal. Se conserva la ficha.",
+        "Veículo temporário. Registro mantido.",
+        "Pojazd tymczasowy. Wpis pozostaje.",
+        "Временный транспорт. Запись сохранится.",
+        "임시 차량입니다. 등록 정보가 유지됩니다.",
+        "臨時車輛。保留記錄。",
+        "一時車両です。登録は維持されます。",
+        "Vehículo temporal. Se conserva la ficha.",
+        "临时车辆。保留记录。"
     },
     { // CargoChanged
         "Storage canceled. Check the trunk and reopen the vehicle menu.",
@@ -1620,5 +1706,17 @@ inline std::string fmt(T id, std::string_view a, std::string_view b = {}) {
     i = value.find("{}", i + a.size());
     if (i != std::string::npos) value.replace(i, 2, b);
     return value;
+}
+inline std::string bagsInTrunk(unsigned count) {
+    if (!count) return {};
+    const auto n = std::to_string(count);
+    // Le coffre a dix places au maximum. Le polonais et le russe
+    // ont une forme distincte pour deux, trois et quatre sacs.
+    if (count >= 2 && count <= 4) {
+        const std::string_view locale = locales[language];
+        if (locale == "pl-PL") return n + " torby w bagażniku";
+        if (locale == "ru-RU") return n + " сумки в багажнике";
+    }
+    return fmt(count == 1 ? T::OneBag : T::ManyBags, n);
 }
 } // namespace gl

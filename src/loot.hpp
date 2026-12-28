@@ -96,6 +96,8 @@ inline bool unpack(const std::string& bytes, int slot, uint64_t model, Contents&
 // Un seul fichier par emplacement, indépendant de vehicules.gl. Un relevé vide
 // remplace aussi celui d'un sac vendu. Ne jamais relire l'ancien .txt en jeu.
 struct Archive {
+    // Invalide les compteurs du menu seulement après une écriture réussie.
+    inline static uint64_t revision = 0;
     fs::path path;
     int slot = -1;
     uint64_t model = 0;
@@ -128,6 +130,7 @@ struct Archive {
         if (!Store::atomicWrite(path, next)) return false;
         saved = bags;
         original = std::move(next);
+        ++revision;
         return true;
     }
     bool unchanged() const {

@@ -1,5 +1,5 @@
 #pragma once
-#include "storage.hpp"
+#include "loot.hpp"
 #include <natives.h>
 #include <cstring>
 
@@ -8,10 +8,45 @@
 // Les bits concernent le menu Équipement. Ne pas toucher à la fiche personnelle,
 // à la définition globale du modèle ni à l'inventaire de Jason ou Lucia.
 namespace gl::trunk {
-inline bool official(Vehicle v) {
-    constexpr int registered = 0x05C88851;
-    return DECORATOR::DECOR_EXIST_ON(v, registered) && DECORATOR::DECOR_GET_BOOL(v, registered);
+// 1.0.2.1. Le décorateur est aussi posé sur la dernière voiture utilisée.
+// Le véhicule personnel a un lien vers un objet de l'inventaire du personnage
+// (Real Garages VI, trunk-stash, labs 12 et 17). Cet inventaire est indépendant
+// de l'inventaire du coffre. Les deux contrôles ci-dessous sont en lecture seule.
+struct Registration {
+    static constexpr uint32_t unread = 0x7FFFFFFFu;
+    bool marked = false;
+    uint32_t inventory = unread;
+    bool item = false;
+    int personal = 0, temporary = 0;
+
+    bool temporaryIcon() const { return temporary && temporary != personal; }
+    bool protectedCar() const {
+        // Si les deux recherches rendent la même icône, elle ne distingue
+        // pas les deux états. Un lien personnel réel est toujours prioritaire.
+        if (personal && personal != temporary) return true;
+        if (inventory == unread) return marked && !temporaryIcon();
+        if (!inventory || inventory == UINT32_MAX) return false;
+        if (item && (inventory == 0xC0000002u || inventory == 0xC0000003u)) return true;
+        return marked && !temporaryIcon() && item;
+    }
+    bool transient() const {
+        return !protectedCar() && (marked || temporaryIcon());
+    }
+};
+inline Registration registration(Vehicle v) {
+    constexpr int marker = 0x05C88851;
+    Registration state;
+    state.marked = DECORATOR::DECOR_EXIST_ON(v, marker) && DECORATOR::DECOR_GET_BOOL(v, marker);
+    // _GET_INFO_FOR_ITEM_ON_ENTITY : identifiant d'inventaire sur 32 bits,
+    // puis GUID de 16 octets. Le jeu renvoie 0 ou -1 en l'absence de lien.
+    alignas(16) Guid guid{};
+    vh::invoke<void>(0x55B7A478431ADA8Full, v, &state.inventory, &guid);
+    state.item = guid.valid();
+    state.personal = HUD::GET_BLIP_FROM_ENTITY(v, 0xD5287ECCu); // BLIP_STYLE_PERSONAL_VEHICLE
+    state.temporary = HUD::GET_BLIP_FROM_ENTITY(v, 0x41B6ED57u); // BLIP_STYLE_TEMPORARY_VEHICLE
+    return state;
 }
+inline bool official(Vehicle v) { return registration(v).protectedCar(); }
 
 enum class Kind { other, car, bike };
 inline Kind kind(uint64_t key) {

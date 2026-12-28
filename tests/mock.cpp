@@ -28,7 +28,10 @@ VH_API void keyboardHandlerRegister(KeyboardHandler fn) { m.keyboard = fn; }
 VH_API void keyboardHandlerUnregister(KeyboardHandler) { m.keyboard = nullptr; }
 VH_API void blockGameKey(int vk) { if (vk == VK_GAMEPAD_X) m.blockX = true; }
 VH_API void blockGameInput(uint32_t) { m.locked = true; }
-VH_API uint32_t getHookVersion() { return 0x000D00; }
+VH_API BOOL gameInView() { return m.inView; }
+VH_API BOOL getPadState(VhPad* state) { state->buttons = m.padButtons; return m.connected; }
+VH_API int getHookBuild(char* out, int cap) { strcpy_s(out, cap, "sim"); return 3; }
+VH_API uint32_t getHookVersion() { return m.hook; }
 VH_API uint32_t getGameVersion() { return m.version; }
 VH_API void* getGameImage(size_t* size) { *size = 0; return nullptr; }
 VH_API int getHookFeature(const char*) { return 1; }
@@ -68,6 +71,7 @@ VH_API void drawImage(int texture, float x, float y, float w, float h, float opa
 }
 VH_API BOOL memRead(const void* p, void* out, size_t size) { memcpy(out, p, size); return TRUE; }
 VH_API BOOL nativeWatch(uint64_t event, NativeWatcher callback) {
+    if (m.hook >= 0x001500) { m.shopWatcher = callback; return TRUE; }
     assert(event == 0x0D8086C86FDC8EFCull);
     m.watcher = callback;
     return TRUE;
@@ -158,10 +162,53 @@ VH_API void nativePush64(uint64_t cell) { assert(n < 32); args[n++] = cell; }
 VH_API uint64_t* nativeCall() {
     memset(results, 0, sizeof results);
     switch (id) {
+    case 0x6A8DA5B50C5DE432ull:
+        assert(n == 2 && args[0] <= 2 && (args[1] == 0x43DBF61F || args[1] == 0x308588E6));
+        results[0] = m.manualBack && args[1] == 0x308588E6 && args[0] == 2;
+        break;
+    case 0x045C4FA1175DA798ull:
+        assert(n == 3 && args[0] <= 2 && args[1] == 0x43DBF61F && uint32_t(args[2]) == 0x3F800000);
+        m.menuGroups |= 1u << unsigned(args[0]);
+        ++m.menuWrites;
+        results[0] = 1;
+        break;
+    case 0x005D10DBF313339Cull:
+    case 0x184772FFFD0C6410ull: break;
+    case 0x37FD10C1898043D5ull:
+    case 0xA2198AE3A7ABEE4Bull: {
+        const auto stat = reinterpret_cast<const uint32_t*>(args[0]);
+        assert(n == 2 && stat[2] == 0x5B5EEFFE);
+        if (stat[0] == 0x3a9437fc && stat[1] == 0xdd245b9c) {
+            *reinterpret_cast<int*>(args[1]) = m.carsSold;
+            results[0] = m.carsSold >= 0;
+        } else {
+            assert(stat[0] == 0xd5188146 && stat[1] == 0x45d2d4c4);
+            *reinterpret_cast<int64_t*>(args[1]) = m.earnings;
+            results[0] = m.earnings >= 0;
+        }
+        break;
+    }
     case 0xCB9B2320262E3240ull:
     case 0x8E544E68210C0E4Full:
         assert(n == 3 && args[2] == 0x05C88851);
-        results[0] = m.official;
+        results[0] = m.official || m.temporary;
+        break;
+    case 0x55B7A478431ADA8Full: {
+        assert(n == 4 && args[2] && args[3]);
+        if (m.unknownLink) break;
+        auto* inv = reinterpret_cast<uint32_t*>(args[2]);
+        auto* guid = reinterpret_cast<uint32_t*>(args[3]);
+        *inv = m.official ? 0xC0000003u : (m.temporary ? UINT32_MAX : 0u);
+        if (m.official) {
+            guid[0] = 0x80000000u;
+            guid[2] = 0x1234;
+            guid[3] = 0x55667788;
+        }
+        break;
+    }
+    case 0x4292902F92D3BE57ull:
+        assert(n == 3 && (args[2] == 0xD5287ECCu || args[2] == 0x41B6ED57u));
+        results[0] = args[2] == 0xD5287ECCu ? (m.personalIcon ? 11 : 0) : (m.tempIcon ? 12 : 0);
         break;
     case 0xDEDA33888CCE42E0ull:
     case 0xD7CA5AE9D45F5198ull:
@@ -292,7 +339,7 @@ VH_API uint64_t* nativeCall() {
         break;
     case 0x294E68AB82610485ull:
         if (args[2] || m.frozen) {
-            assert(n == 3 && m.mission && m.visible && !m.collisionOff);
+            assert(n == 3 && m.mission && ((m.visible && !m.collisionOff) || (args[2] && m.frozen)));
             m.frozen = !!args[2];
             break;
         }
@@ -391,8 +438,8 @@ VH_API uint64_t* nativeCall() {
     case 0xF8A2AA2669087595ull:
     case 0xE0EF4FFB6A7C23C7ull:
     case 0xEF7185CF3B34C7C6ull: assert(args[0] == copy); break;
+    case 0x20D007B80AB8D37Full: results[0] = m.faded; break;
     case 0x18AFB44582A4E077ull:
-    case 0x20D007B80AB8D37Full:
     case 0x53BB98DC221A3EDAull:
     case 0x91D0AAF83DCF226Aull: break;
     default: assert(false && "native inconnue");

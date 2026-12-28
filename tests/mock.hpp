@@ -6,6 +6,14 @@ struct Mock {
     void (*unload)() = nullptr;
     KeyboardHandler keyboard = nullptr;
     NativeWatcher watcher = nullptr;
+    NativeWatcher shopWatcher = nullptr;
+    unsigned menuGroups = 0, menuWrites = 0;
+    bool inView = true, manualBack = false, connected = true, anotherMenu = false;
+    unsigned padTaps = 0;
+    WORD padButtons = 0;
+    uint32_t hook = 0x000D00;
+    int carsSold = 3;
+    int64_t earnings = 20000;
     void* host = nullptr;
     void (*onWait)() = nullptr;
     uint32_t version = 1794606036, tile = 0;
@@ -25,8 +33,9 @@ struct Mock {
     int disabledX = 0;
     bool noGround = false, highProbeOnly = false, driver = false, rider = false, attached = false;
     bool inside = false, deleted = false, refuseDelete = false, owned = false, clean = false;
-    bool originalGone = false, switched = false;
+    bool originalGone = false, switched = false, faded = false;
     bool official = false, bike = false, wrongOwner = false, failChild = false, badChild = false;
+    bool temporary = false, tempIcon = false, personalIcon = false, unknownLink = false;
     bool schafter = false, mission = false, frozen = false, collisionOff = false, refuseHide = false;
     unsigned lootRows = 2;
     bool missingType = false;

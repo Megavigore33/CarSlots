@@ -152,7 +152,7 @@ inline void runTests(const fs::path& root) {
     assert(sim.commits == 1 && sim.waits == 2 && !sim.account && m.money == 175);
     assert(disk[0].model == m.model && !fs::exists(pending));
     press(Key::toggle);
-    assert(strstr(m.screen, "Sorti  #1"));
+    assert(strstr(m.screen, "Sorti\n"));
     menu.shutdown();
 
     // Le même flux valide le forfait et rend les fonds sur le même compte

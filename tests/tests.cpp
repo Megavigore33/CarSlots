@@ -8,6 +8,7 @@
 #include "buckme.hpp"
 #include "trunk.hpp"
 #include "restore.hpp"
+#include "continuity.hpp"
 
 using namespace gl;
 namespace {
@@ -327,6 +328,124 @@ void confirmRecall() {
     frame(VK_DOWN);
     frame(VK_RETURN);
 }
+void bagListTest(const fs::path& dir) {
+    using namespace gl::trunk;
+    const int previous = language;
+    for (language = 0; language < languageCount; ++language) {
+        assert(bagsInTrunk(0).empty());
+        for (unsigned n = 1; n <= 10; ++n) {
+            const auto label = bagsInTrunk(n);
+            assert(label.find(std::to_string(n)) != label.npos && label.find("{}") == label.npos);
+        }
+    }
+    language = 6;
+    assert(bagsInTrunk(2) == "2 torby w bagażniku" && bagsInTrunk(5) == "5 toreb w bagażniku");
+    language = 7;
+    assert(bagsInTrunk(4) == "4 сумки в багажнике" && bagsInTrunk(10) == "10 сумок в багажнике");
+    language = previous;
+    const auto asi = dir / "GarageLibre.asi", data = dir / "GarageLibre";
+    fs::create_directories(dir / "Kerosene");
+    fs::copy_file(".build/sim/GarageLibre.asi", asi);
+    std::ofstream(dir / "Kerosene/vehicles.txt") << "Muscle|buffalo||title=Buffalo\n"
+        "Muscle|manana|3ff96578a9e94cce|title=Manana (1977)\n";
+    Store fleet;
+    fleet.open(data);
+    constexpr uint64_t manana = 0x3ff96578a9e94cceull;
+    assert(fleet.update(0, saved));
+    for (int i : {1, 2, 3, 4, 5, 6, 7, 99}) assert(fleet.update(i, Car{manana, {}}));
+    const Contents one{{places[1], Bag{0x970d49ae, {{0x446b2ffd, 4}}}}};
+    Contents two = one;
+    two[places[0]] = Bag{0xf8b3aa4, {{0x4d394efd, 27}}};
+    const auto write = [&](const char* name, const std::string& bytes) {
+        std::ofstream(data / name, std::ios::binary) << bytes;
+    };
+    write("coffre-2.glc", pack(1, buffalo, one)); // mauvais modèle
+    write("coffre-3.glc", pack(3, manana, one)); // mauvais numéro
+    write("coffre-4.glc", pack(3, manana, one));
+    write("coffre-5.glc", pack(4, manana, two));
+    write("coffre-6.glc", pack(5, manana, {}));
+    write("coffre-6.glc.bak", pack(5, manana, two));
+    write("coffre-7.glc", pack(6, manana, one) + "!");
+    write("coffre-8.txt", pack(7, manana, two));
+    write("coffre-9.glc", pack(8, manana, two)); // emplacement libre
+    write("coffre-100.glc", pack(99, manana, two));
+    const auto initial = [&] {
+        assert(strstr(m.screen, "02\nManana (1977)\n03\nManana (1977)\n04\nManana (1977) - 1 sac dans le coffre\n"
+                                 "05\nManana (1977) - 2 sacs dans le coffre\n06\nManana (1977)\n07\nManana (1977)\n"
+                                 "08\nManana (1977)\n09\nLibre\n"));
+        assert(!strstr(m.screen, "Sorti") && !strstr(m.screen, "Coffre  #") && !strstr(m.screen, "Rangé  #"));
+        assert(!m.spawns && !m.requested && !m.inventoryRequests && !m.inventoryReads);
+    };
+    start(asi);
+    frame(VK_END);
+    initial();
+    frame(VK_LEFT);
+    assert(strstr(m.screen, "100\nManana (1977) - 2 sacs dans le coffre"));
+    frame(VK_RIGHT);
+    initial();
+    frame('O');
+    frame(VK_RIGHT);
+    frame(VK_BACK);
+    assert(strstr(m.screen, "Manana (1977) - 1 bag in trunk") && strstr(m.screen, "Manana (1977) - 2 bags in trunk"));
+    frame('O');
+    frame(VK_LEFT);
+    frame(VK_BACK);
+    initial();
+    // Nouvelle lecture à la réouverture, même si le plugin reste chargé.
+    frame(VK_END);
+    write("coffre-4.glc", pack(3, manana, {}));
+    frame(VK_END);
+    assert(strstr(m.screen, "04\nManana (1977)\n05\nManana (1977) - 2 sacs"));
+    assert(!m.spawns && !m.inventoryReads && !m.inventoryRequests);
+    // Un sac rempli de 21 objets compte pour un seul sac, y compris après rangement.
+    m.schafter = true;
+    m.inventory = int(0xa20002c7u);
+    m.items = 1;
+    m.airborne = false;
+    frame(VK_RETURN);
+    frame(VK_RETURN);
+    frames();
+    assert(m.spawns == 1);
+    call();
+    assert(strstr(m.screen, "Sacs de butin sauvegardés"));
+    frame(VK_DOWN);
+    frame(VK_RETURN);
+    frame(VK_END);
+    assert(strstr(m.screen, "01\nBuffalo - 1 sac dans le coffre\n02\n") && !m.visible && !m.deleteCalls);
+    assert(!strstr(m.screen, "Coffre  #") && !strstr(m.screen, "Sorti"));
+    frame(VK_RETURN);
+    assert(!strstr(m.screen, "Libérer") && strstr(m.screen, "Appeler le véhicule"));
+    frame(VK_RETURN);
+    frame(VK_END);
+    assert(m.moves == 1 && m.spawns == 1 && strstr(m.screen, "Buffalo - 1 sac dans le coffre\nSorti\n"));
+    // Pendant que la liste reste ouverte, la prochaine sauvegarde du coffre vide
+    // doit retirer le compteur, même si la page et la sélection ne changent pas.
+    m.items = 0;
+    m.onWheels = true;
+    Sleep(1600);
+    frame();
+    assert(strstr(m.screen, "01\nBuffalo\nSorti\n02\n") && !strstr(m.screen, "Buffalo - "));
+    m.items = 1;
+    frame(VK_RETURN);
+    frame(VK_BACK);
+    assert(strstr(m.screen, "Buffalo - 1 sac dans le coffre\nSorti\n"));
+    stop();
+    start(asi);
+    frame(VK_END);
+    assert(strstr(m.screen, "01\nBuffalo - 1 sac dans le coffre\n02\n") && !m.spawns && !m.inventoryReads);
+    stop();
+    for (auto file : {"options.ini", "vehicules.gl", "vehicules.gl.bak", "coffre-1.txt", "coffre-1.glc",
+                      "coffre-1.glc.bak", "coffre-2.glc", "coffre-3.glc", "coffre-4.glc", "coffre-5.glc", "coffre-6.glc",
+                      "coffre-6.glc.bak", "coffre-7.glc", "coffre-8.txt", "coffre-9.glc", "coffre-100.glc"})
+        fs::remove(data / file);
+    fs::remove(data);
+    fs::remove(dir / "Kerosene/vehicles.txt");
+    fs::remove(dir / "Kerosene");
+    fs::remove(asi);
+    fs::remove(dir);
+    puts("OK  Liste des sacs, fichiers vérifiés, 100e fiche, langues, rangement et redémarrage sans livraison.");
+}
+
 void features(const fs::path& dir) {
     const auto asi = dir / L"GarageLibre.asi", data = dir / L"GarageLibre";
     fs::create_directory(dir);
@@ -348,6 +467,13 @@ void features(const fs::path& dir) {
     assert(m.blockX && m.disabledX == 15);
     frame(VK_GAMEPAD_X);
     assert(strstr(m.screen, "Enregistrement immersif") && strstr(m.screen, "Désactivé"));
+    assert(strstr(m.screen, "Retirer les véhicules vendus"));
+    frame(VK_UP);
+    assert(strstr(m.screen, "Une vente efface la fiche et son butin."));
+    frame(VK_RIGHT);
+    assert(strstr(m.screen, "Activé"));
+    frame(VK_LEFT);
+    assert(!strstr(m.screen, "Activé"));
     assert(m.blockX && m.disabledX == 15);
     frame(VK_GAMEPAD_X);
     assert(strstr(m.screen, "VÉHICULES PARTAGÉS") && m.blockX && m.disabledX == 15);
@@ -419,7 +545,7 @@ void features(const fs::path& dir) {
     stored.open(data);
     assert(!m.locked && stored[0] == saved && m.charges == 1 && m.money == 0);
     frame(VK_END);
-    assert(strstr(m.screen, "Sorti  #1"));
+    assert(strstr(m.screen, "Sorti\n"));
     frame(VK_RETURN);
     frame(VK_DOWN);
     frame(VK_RETURN);
@@ -430,8 +556,8 @@ void features(const fs::path& dir) {
     frame(VK_END);
     frame(VK_RETURN);
     frame(VK_UP);
-    frame(VK_UP);
     frame(VK_RETURN);
+    assert(strstr(m.screen, "Effacer"));
     pay();
     stored.open(data);
     assert(stored.used() == 0 && !m.money && !m.refunds);
@@ -445,7 +571,7 @@ void features(const fs::path& dir) {
     CloseHandle(handle);
     stored.open(data);
     assert(stored.used() == 0 && m.charges == 2 && m.refunds == 1 && m.money == 30000);
-    assert(!strstr(m.screen, "Sorti  #"));
+    assert(!strstr(m.screen, "Sorti"));
     m.model = 42;
     frame(VK_RETURN);
     assert(strstr(m.screen, "Payer $6 000") && !strstr(m.screen, "WAiNK"));
@@ -469,8 +595,8 @@ void features(const fs::path& dir) {
     stored.open(data);
     assert(!m.locked && m.reads == reads && m.charges == 3 && stored.used() == 2);
     frame(VK_END);
-    const auto out = strstr(m.screen, "Sorti  #3");
-    assert(out && !strstr(out + 1, "Sorti  #"));
+    const auto out = strstr(m.screen, "Sorti\n");
+    assert(out && !strstr(out + 1, "Sorti"));
     frame(VK_RETURN);
     assert(strstr(m.screen, "Ranger le véhicule #3"));
     frame(VK_BACK);
@@ -546,7 +672,7 @@ void integration(const fs::path& dir) {
     check.open(data);
     assert(check.used() == 1 && check[0] == saved);
     frame(VK_END);
-    assert(strstr(m.screen, "Sorti  #1"));
+    assert(strstr(m.screen, "Sorti\n"));
     frame(VK_RETURN);
     confirmRecall();
     assert(!m.deleteCalls && !m.spawns && strstr(m.message, "occupants"));
@@ -616,29 +742,41 @@ void integration(const fs::path& dir) {
     call();
     assert(strstr(m.screen, "Enregistré par le jeu") && !strstr(m.screen, "Faire venir"));
     assert(!m.deleteCalls && !m.moves && strstr(m.message, "garage"));
-    frame(VK_END);
     m.official = false;
+    m.temporary = true;
     m.inventory = int(0xA2000001u);
     m.items = 2;
-    call();
+    frame(VK_RETURN); // Changement de statut sur la fiche déjà ouverte.
     assert(strstr(m.screen, "Coffre conservé pour cette session"));
     frame(VK_BACK);
-    frame(VK_GAMEPAD_DPAD_UP);
-    frame(VK_GAMEPAD_A);
-    assert(!m.locked && m.moves == 1 && !m.deleteCalls && m.spawns == 2);
+    assert(!strstr(m.screen, "Faire venir") && !m.moves && !m.deleteCalls && m.spawns == 2);
+    frame(VK_END);
     m.airborne = false;
     call();
     frame(VK_DOWN);
     frame(VK_RETURN);
     assert(!m.locked && !m.visible && m.frozen && m.collisionOff && !m.deleteCalls);
     frame(VK_END);
-    assert(strstr(m.screen, "Coffre  #1"));
+    assert(strstr(m.screen, "Buffalo\n") && !strstr(m.screen, "Coffre  #") && !strstr(m.screen, "Sorti"));
     frame(VK_RETURN);
-    assert(strstr(m.screen, "Faire venir avec le coffre") && !strstr(m.screen, "Libérer"));
+    assert(strstr(m.screen, "Appeler le véhicule") && !strstr(m.screen, "Libérer"));
+    frame(VK_RETURN);
+    assert(!m.locked && m.visible && !m.frozen && !m.collisionOff && !m.deleteCalls);
+    assert(m.moves == 1 && m.spawns == 2);
+    m.items = 0;
+    call();
+    assert(strstr(m.screen, "Véhicule temporaire") && !strstr(m.screen, "garage"));
+    frame(VK_DOWN);
+    frame(VK_RETURN);
+    assert(!m.locked && !m.visible && m.frozen && m.collisionOff && !m.deleteCalls);
+    frame(VK_END);
+    assert(strstr(m.screen, "Buffalo\n") && !strstr(m.screen, "Rangé  #") && !strstr(m.screen, "Sorti"));
+    frame(VK_RETURN);
+    assert(strstr(m.screen, "Appeler le véhicule") && strstr(m.screen, "Libérer"));
     frame(VK_RETURN);
     assert(!m.locked && m.visible && !m.frozen && !m.collisionOff && !m.deleteCalls);
     assert(m.moves == 2 && m.spawns == 2);
-    m.items = 0;
+    m.temporary = false;
     assert(fs::exists(data / "coffre-1.txt"));
     puts("OK  Téléphone, protection, déplacement, rangement avec coffre et retour du même véhicule.");
     call();
@@ -673,7 +811,7 @@ void integration(const fs::path& dir) {
     m.playerInCopy = false;
     m.inCar = false;
     frame(VK_END);
-    assert(strstr(m.screen, "Sorti  #1"));
+    assert(strstr(m.screen, "Sorti\n"));
     frame(VK_RETURN);
     m.unreadable = true;
     confirmRecall();
@@ -717,10 +855,10 @@ void integration(const fs::path& dir) {
     frame(VK_END);
     frame(VK_RETURN);
     assert(strstr(m.screen, "Ranger le véhicule #2"));
-    // Un changement de modèle entre l'ouverture et la confirmation annule le rappel.
+    // Si la référence ne correspond plus, revenir à la liste avant la confirmation.
     m.spawned = 17;
-    confirmRecall();
-    assert(m.deleteCalls == 2 && strstr(m.message, "plus disponible"));
+    frame(VK_RETURN);
+    assert(m.deleteCalls == 2 && strstr(m.message, "plus disponible") && strstr(m.screen, "Page 1 / 10"));
     frame(VK_RETURN);
     frame(VK_DOWN);
     frame(VK_RETURN);
@@ -756,7 +894,7 @@ void integration(const fs::path& dir) {
     assert(check[0].model == m.model && check.used() == 1 && check[0].parts.back() == 0x3A402C7E);
     m.inCar = false;
     frame(VK_END);
-    assert(strstr(m.screen, "Sorti  #2"));
+    assert(strstr(m.screen, "Sorti\n"));
     frame(VK_RETURN);
     confirmRecall();
     frame();
@@ -783,7 +921,7 @@ void integration(const fs::path& dir) {
     poll(focus, m.tile);
     poll(select, launch);
     frame();
-    assert(strstr(m.screen, "Sorti  #3"));
+    assert(strstr(m.screen, "Sorti\n"));
     Sleep(270);
     frame(VK_GAMEPAD_A);
     confirmRecall();
@@ -821,20 +959,19 @@ void integration(const fs::path& dir) {
     assert(m.spawns == 1 && !m.deleteCalls);
     frame(VK_END);
     frame(VK_RETURN);
-    assert(strstr(m.screen, "Faire venir avec le coffre"));
-    frame(VK_UP); // déplacement de l'exemplaire déjà sorti
+    assert(!strstr(m.screen, "Faire venir"));
     frame(VK_UP);
     frame(VK_RETURN);
     frame(VK_DOWN);
     frame(VK_RETURN);
-    assert(!m.deleted && !m.deleteCalls && !strstr(m.screen, "Sorti  #"));
+    assert(!m.deleted && !m.deleteCalls && !strstr(m.screen, "Sorti"));
     m.playerInCopy = m.inCar = true;
     frame(VK_RETURN);
     assert(!m.locked && strstr(m.message, "enregistré"));
     m.pos.y += 80.f;
     m.playerInCopy = m.inCar = false;
     frame(VK_END);
-    assert(strstr(m.screen, "Sorti  #2"));
+    assert(strstr(m.screen, "Sorti\n"));
     frame(VK_RETURN);
     confirmRecall();
     frame();
@@ -844,7 +981,7 @@ void integration(const fs::path& dir) {
     frames();
     assert(m.deleted && m.deleteCalls == 2 && m.spawns == 1);
     frame(VK_END);
-    assert(!strstr(m.screen, "Sorti  #"));
+    assert(!strstr(m.screen, "Sorti"));
     frame(VK_RETURN);
     assert(strstr(m.screen, "Appeler le véhicule"));
     check.open(data);
@@ -861,6 +998,7 @@ void integration(const fs::path& dir) {
     stop();
     assert(m.releases == 1);
     features(dir / "features");
+    bagListTest(dir / "bag-list");
     assert(ConvertFiberToThread());
     puts("OK  Remplacement confirmé, pièces manquantes, déchargement pendant un appel.");
 }
@@ -875,6 +1013,11 @@ int main() {
     trunktest::run(dir / L"test-coffre");
     restoretest::run(dir / L"test-restauration");
     restoretest::storedVehicleTest(dir / L"test-alerte-coffre");
+    continuity::parkingTest(dir / L"test-parking");
+    continuity::stowTest(dir / L"test-maintien");
+    continuity::temporaryTest(dir / L"test-temporaire");
+    continuity::menuWarningTest(dir / L"test-avertissement");
+    continuity::shopTest(dir / L"test-vente");
     landingTest();
     recallTest(dir / L"test-rappel");
     workshopTest(dir / L"test-atelier");
