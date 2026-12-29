@@ -1,9 +1,8 @@
 #pragma once
+#include "catalog.hpp"
 #include "storage.hpp"
 #include <bit>
-#include <fstream>
 #include <unordered_map>
-#include <unordered_set>
 
 namespace gl {
 // Clé du catalogue des véhicules. MurmurHash3 x64 128, seed 0, moitié basse.
@@ -33,64 +32,33 @@ inline uint64_t modelKey(std::string name) {
 }
 
 class Names {
-    std::unordered_map<uint64_t, std::string> labels;
-    std::unordered_map<uint64_t, std::string> pictures;
-    std::unordered_set<uint64_t> cars;
-    // Exceptions du catalogue 1.0.2.1 relevées par Kerosene (vpreview.cpp).
-    static std::string pictureName(const std::string& model) {
-        static const std::unordered_map<std::string, std::string> aliases{
-            {"cometretro","comet_retro"}, {"italirsx","itali_rsx"}, {"wymankitcar","wyman_kitcar"},
-            {"216cstreamer","216c_streamer"}, {"comet7","comet7_excon_motel_salton_preset1"},
-            {"gauntlet5","gauntlet5_excon_shippingcontainer_preset1"},
-            {"tulip2","tulip2_cmp_s4s_importgarage_preset01"},
-            {"baller8","baller8_unique_washingtonbeach_black_preset1"},
-            {"coastguard","coastguard_police"}, {"polmav","polmav_unique_policespecial_preset1"},
-            {"digger","digger_bucket"}, {"taco","taco_truck"}, {"inflatableflamingo","flamingo"}
-        };
-        auto it = aliases.find(model);
-        const auto key = modelKey("grid_sml_l_veh_" + (it == aliases.end() ? model : it->second));
-        auto digits = hex(key);
-        return "game-preview:v/" + std::string(16 - digits.size(), '0') + digits;
+    std::unordered_map<uint64_t, const VehicleModel*> models;
+
+    const VehicleModel* find(uint64_t model) const {
+        const auto it = models.find(model);
+        return it == models.end() ? nullptr : it->second;
     }
 public:
-    void load(const fs::path& path) {
-        // Facultatif, en lecture seule. La sélection des modèles ne dépend pas du catalogue.
-        std::ifstream in(path);
-        std::string line;
-        while (std::getline(in, line)) {
-            if (line.empty() || line.front() == '#' || line.size() > 4096) continue;
-            const size_t first = line.find('|');
-            if (first == line.npos) continue;
-            const auto second = line.find('|', first + 1);
-            auto model = line.substr(first + 1, second - first - 1);
-            if (model.empty()) continue;
-            uint64_t key = modelKey(model);
-            if (second != line.npos) {
-                size_t third = line.find('|', second + 1);
-                auto id = std::string_view(line).substr(second + 1, third - second - 1);
-                if (id.starts_with("0x") || id.starts_with("0X")) id.remove_prefix(2);
-                if (!id.empty() && !parseHex(id, key)) continue;
-            }
-            pictures.try_emplace(key, pictureName(model));
-            const auto group = std::string_view(line).substr(0, first);
-            if (group == "Coupes & Sedans" || group == "Muscle" || group == "Super" || group == "Sports"
-                || group == "Sports Classics" || group == "SUVs & Pickups") cars.insert(key);
-            size_t title = line.find("|title=");
-            if (title != line.npos) {
-                title += 7;
-                model = line.substr(title, line.find(';', title) - title);
-            }
-            if (!model.empty()) labels.try_emplace(key, model);
-        }
+    // Construire l'index une fois à l'initialisation du script, hors DllMain.
+    size_t load() {
+        models.reserve(std::size(vehicleModels));
+        for (const auto& row : vehicleModels) models.emplace(modelKey(row.code), &row);
+        return models.size();
     }
-    bool car(uint64_t model) const { return cars.contains(model); }
+    bool car(uint64_t model) const {
+        const auto* row = find(model);
+        return row && row->car;
+    }
     std::string get(uint64_t model) const {
-        auto it = labels.find(model);
-        return it == labels.end() ? "0x" + hex(model) : it->second;
+        if (const auto* row = find(model)) return row->title;
+        return "0x" + hex(model);
     }
     std::string picture(uint64_t model) const {
-        auto it = pictures.find(model);
-        return it == pictures.end() ? "" : it->second;
+        const auto* row = find(model);
+        if (!row) return {};
+        const auto suffix = row->picture ? row->picture : row->code;
+        const auto digits = hex(modelKey(std::string("grid_sml_l_veh_") + suffix));
+        return "game-preview:v/" + std::string(16 - digits.size(), '0') + digits;
     }
 };
 } // namespace gl

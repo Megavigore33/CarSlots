@@ -1,14 +1,14 @@
 <p align="center"><img src="assets/carslotsicon.png" width="60" height="60" alt="Car Slots"></p>
 
-# Car Slots 1.0.0
+# Car Slots 1.0.1
 
 **[English](#english) · [Français](#français)**
 
-[Download Car Slots 1.0.0 / Télécharger Car Slots 1.0.0][release]
+[Download Car Slots 1.0.1 / Télécharger Car Slots 1.0.1][release]
 
 ## English
 
-Save up to **100 extra vehicles** in GTA VI Story Mode without buying another garage. Both Jason and Lucia can request them from the in-game phone. In **1.0.0**, you can see which car holds your loot before you call it, even just after loading a save.
+Save up to **100 extra vehicles** in GTA VI Story Mode without buying another garage. Both Jason and Lucia can request them from the in-game phone. In **1.0.1**, vehicle names and previews work with ViceHook alone. Check which car holds your loot before you request it, even just after loading a save.
 
 [Features](#features) · [Requirements](#requirements) · [Installation](#installation) · [Controls](#controls) · [Parking](#saving-and-requesting-vehicles) · [Loot bags](#loot-bags-and-trunks) · [Workshops and sales](#workshops-and-sales) · [Payments](#payments) · [Help](#troubleshooting-and-data) · [Credits](#credits)
 
@@ -36,13 +36,14 @@ The number next to the model counts **saved bags**, regardless of how many items
 | GTA VI | Story Mode, Xbox Series version 1.0.2.1, build `1794606036`, running on Windows x64 |
 | [Vodka][vodka] | Native mod loading enabled. Tested with Vodka-continued |
 | [ViceHook][vh] | 0.13.0 or later for core features. **0.33.0 recommended** for the full workshop experience |
-| [Kerosene][kerosene] | Optional. Its `vehicles.txt` supplies model names and preview mappings |
+
+**No Kerosene installation or extra data file is required.** The ASI includes a [catalogue of 327 models](src/catalog.hpp). ViceHook reads the images from your local game files. On the tested build, 279 models have a matching picture. For models without a picture, Car Slots tries a generated thumbnail if ViceHook’s `thumbGet` and vicerpf are available. You can still request a vehicle without a preview.
 
 BuckMe requires ViceHook 0.19.0 or later. Use 0.21.0 or later for parking and shop support. These features depend on the available game and ViceHook functions. The fast controller shortcut targets ViceHook 0.33.0, build `822d85ec`. Car Slots runs without VISE or Real Garages VI.
 
 ### Installation
 
-1. Close the game and download **`Car-Slots-1.0.0.zip`** from the [1.0.0 release][release]. GitHub’s *Source code* archives require compilation.
+1. Close the game and download **`Car-Slots-1.0.1.zip`** from the [1.0.1 release][release]. GitHub’s *Source code* archives require compilation.
 2. Copy **`GarageLibre.asi`** into the active Vodka installation’s `mods` folder, next to `ViceHook.dll`. Keep one copy of the ASI.
 3. Launch Story Mode. Open the phone and select the red car icon next to Settings, or press **End**.
 
@@ -54,7 +55,7 @@ Vodka-continued/
     └── GarageLibre/       ← created automatically
 ```
 
-**Updating from 0.8.1?** Replace only `GarageLibre.asi`. Keep the entire `mods/GarageLibre/` folder. Existing slots, settings and saved bags carry over. To uninstall, remove the ASI with the game closed. Keep the data folder if you want to use it later.
+**Updating from 0.8.1 or 1.0.0?** Replace only `GarageLibre.asi`. Keep the entire `mods/GarageLibre/` folder. Existing slots, settings and saved bags carry over. To uninstall, remove the ASI with the game closed. Keep the data folder if you want to use it later.
 
 ### Controls
 
@@ -111,13 +112,13 @@ Car Slots writes records immediately. Your in-game balance follows your Story Mo
 ### Troubleshooting and data
 
 - **Parked car missing?** Move closer to the spot. The game decides whether to load the car. `parking.glp` holds the last known parking data. A car parked before the update may need a new parking record.
-- **No icon or conflicting controls?** Close the Kerosene menu and ViceHook console, then try **End**. A cached or generic phone icon may appear grey.
+- **No icon or conflicting controls?** Close the ViceHook console and any other open mod menus, then try **End**. A cached or generic phone icon may appear grey.
 - **Upgrades missing?** Stop in the driver’s seat and select **Replace with current vehicle** in the correct slot.
 - **BuckMe paused?** Do not pay again until you have checked the balance and `mods/ViceHook.log`. If the expected debit or refund cannot be confirmed within six seconds, the mod suspends BuckMe and keeps the prepared list in `vehicules.gl.buckme.pending`. Back up the entire folder before recovery. A pending file alone does not prove that you were charged.
 - **Data location.** Under `mods/GarageLibre/`, `vehicules.gl` stores the collection, `vehicules.gl.bak` holds the previous version and `options.ini` stores preferences. If the main file is unreadable, the mod tries the backup in read-only mode.
 - **Trunk files.** `coffre-1.glc` stores slot 1’s bags. `coffre-1.glc.bak` holds the previous version when available. Car Slots never restores a backup automatically, to avoid bringing back sold loot. The `.txt` inventory report is for diagnostics only. Close the game before backing up the entire folder.
 
-For support, search `mods/ViceHook.log` for `[GarageLibre]` and `Car Slots v1.0.0`. Diagnostic messages are in French. For slot 1, search for `coffre persistant #1`. `restauration vérifiée` confirms a successful restore. `coffre non garanti` flags a possible loss.
+For support, search `mods/ViceHook.log` for `[GarageLibre]` and `Car Slots v1.0.1`. The startup line should include `catalogue intégré=327`. Diagnostic messages are in French. For slot 1, search for `coffre persistant #1`. `restauration vérifiée` confirms a successful restore. `coffre non garanti` flags a possible loss.
 
 ### Building from source
 
@@ -126,7 +127,7 @@ Use Visual Studio 2022 or Build Tools with C++ x64 and a Windows 10 or 11 SDK. R
 ### Credits
 
 - [Vodka][vodka] for mod loading and [ViceHook][vh] for the [SDK][changes], [phone events][phone] and [phone controls][flow], [vehicle functions][parts], [account API][money], [inventory transactions][inventory], [controller input][input] and [dialog handling][dialogs].
-- [ACDevkit and Kerosene contributors][kerosene] for [model keys][src], entity handling, [tracker IDs][trackers] and [vehicle previews][preview].
+- [ACDevkit and Kerosene contributors][kerosene] for the vehicle list adapted from `vehicles.txt` (0.15.0-alpha, model names credited to ViceViewerVI / OpenVI-CE), [model keys][src], entity handling, [tracker IDs][trackers] and [vehicle previews][preview].
 - [korpsicle and Real Garages VI][rgvi] for [trunk research][stash] and [loadout support][loadout], and [ragetools/vi-natives][natives] for inventory functions.
 - [Mikamari and VISE contributors][debit] for the [BuckMe debit implementation][cash] and [transaction structures][structs].
 - [GTA Dojo][dojo], [MeowDB][meow], [GTA Base][base] and [Leonida Insights][hustler] for model and registration price references.
@@ -140,7 +141,7 @@ The bundled [ViceHook SDK][sdk], [Kerosene](vendor/LICENSE-Kerosene.txt), [VISE]
 
 ## Français
 
-Enregistre jusqu’à **100 véhicules supplémentaires** dans le mode histoire de GTA VI sans acheter de garage. Jason et Lucia peuvent les appeler depuis le téléphone du jeu. Avec la **1.0.0**, tu vois quelle voiture contient ton butin avant de l’appeler, même juste après avoir chargé une partie.
+Enregistre jusqu’à **100 véhicules supplémentaires** dans le mode histoire de GTA VI sans acheter de garage. Jason et Lucia peuvent les appeler depuis le téléphone du jeu. Avec la **1.0.1**, les noms et les aperçus fonctionnent avec ViceHook seul. Tu vois quelle voiture contient ton butin avant de l’appeler, même juste après avoir chargé une partie.
 
 [Fonctionnalités](#fonctionnalités) · [Prérequis](#prérequis) · [Installation](#installer-car-slots) · [Commandes](#commandes) · [Stationnement](#enregistrer-et-appeler-un-véhicule) · [Sacs de butin](#sacs-de-butin-et-coffres) · [Atelier et revente](#atelier-et-revente) · [Paiements](#paiements) · [Aide](#dépannage-et-fichiers) · [Crédits](#crédits)
 
@@ -168,13 +169,14 @@ Le nombre à côté du modèle indique combien de **sacs sont sauvegardés**, qu
 | GTA VI | Mode histoire, version Xbox Series 1.0.2.1, build `1794606036`, sous Windows x64 |
 | [Vodka][vodka] | Chargement des mods natifs activé. Testé avec Vodka-continued |
 | [ViceHook][vh] | 0.13.0 ou plus récent pour les fonctions de base. **0.33.0 recommandé** pour profiter de toutes les fonctions en atelier |
-| [Kerosene][kerosene] | Facultatif. Son fichier `vehicles.txt` fournit les noms des modèles et les correspondances avec les aperçus |
+
+**Aucune installation de Kerosene ni aucun fichier de données supplémentaire n’est nécessaire.** L’ASI intègre un [catalogue de 327 modèles](src/catalog.hpp). ViceHook lit les images dans les fichiers locaux du jeu. Sur la version testée, 279 modèles ont une image correspondante. Pour les autres, Car Slots tente de générer une vignette si ViceHook propose `thumbGet` et si vicerpf est disponible. Tu peux toujours appeler le véhicule sans aperçu.
 
 BuckMe nécessite ViceHook 0.19.0 ou plus récent. Pour le suivi du stationnement et des magasins, utilise au moins la 0.21.0. Ces fonctions dépendent des possibilités du jeu et de ViceHook. Le passage rapide de l’avertissement à la manette cible ViceHook 0.33.0, build `822d85ec`. Car Slots fonctionne sans VISE ni Real Garages VI.
 
 ### Installer Car Slots
 
-1. Ferme le jeu et télécharge **`Car-Slots-1.0.0.zip`** depuis la [page de la version 1.0.0][release]. Les archives *Source code* de GitHub nécessitent une compilation.
+1. Ferme le jeu et télécharge **`Car-Slots-1.0.1.zip`** depuis la [page de la version 1.0.1][release]. Les archives *Source code* de GitHub nécessitent une compilation.
 2. Copie **`GarageLibre.asi`** dans le dossier `mods` de l’installation de Vodka que tu utilises, à côté de `ViceHook.dll`. Garde un seul exemplaire de l’ASI.
 3. Lance le mode histoire. Sélectionne l’icône de voiture rouge à côté des réglages du téléphone ou appuie sur **Fin**.
 
@@ -186,7 +188,7 @@ Vodka-continued/
     └── GarageLibre/       ← créé automatiquement
 ```
 
-**Tu viens de la 0.8.1 ?** Remplace uniquement `GarageLibre.asi`. Conserve tout le dossier `mods/GarageLibre/` pour retrouver tes fiches, tes réglages et tes sacs sauvegardés. Pour désinstaller le mod, retire l’ASI une fois le jeu fermé. Tu peux garder le dossier de données pour plus tard.
+**Tu viens de la 0.8.1 ou de la 1.0.0 ?** Remplace uniquement `GarageLibre.asi`. Conserve tout le dossier `mods/GarageLibre/` pour retrouver tes fiches, tes réglages et tes sacs sauvegardés. Pour désinstaller le mod, retire l’ASI une fois le jeu fermé. Tu peux garder le dossier de données pour plus tard.
 
 ### Commandes
 
@@ -243,13 +245,13 @@ Car Slots enregistre les fiches immédiatement. Ton solde en jeu dépend de ta s
 ### Dépannage et fichiers
 
 - **Voiture garée introuvable ?** Rapproche-toi de la place. Le jeu décide si la voiture réapparaît. `parking.glp` conserve les dernières positions connues. Pour une voiture garée avant la mise à jour, un nouveau stationnement peut être nécessaire.
-- **Icône absente ou conflit de commandes ?** Ferme le menu Kerosene et la console ViceHook, puis essaie **Fin**. L’icône peut rester grise si le téléphone utilise une image générique ou en cache.
+- **Icône absente ou conflit de commandes ?** Ferme la console ViceHook et les menus des autres mods, puis essaie **Fin**. L’icône peut rester grise si le téléphone utilise une image générique ou en cache.
 - **Modifications manquantes ?** Arrête-toi au volant et choisis **Remplacer par le véhicule actuel** sur la bonne fiche.
 - **BuckMe suspendu ?** Vérifie le solde et `mods/ViceHook.log` avant de repayer. Si le débit ou le remboursement attendu reste incertain après six secondes, le mod suspend BuckMe et conserve la liste préparée dans `vehicules.gl.buckme.pending`. Sauvegarde tout le dossier avant de tenter une récupération. La présence de ce fichier ne prouve pas à elle seule qu’un débit a eu lieu.
 - **Emplacement des données.** Dans `mods/GarageLibre/`, tu trouveras la collection dans `vehicules.gl`, sa version précédente dans `vehicules.gl.bak` et tes préférences dans `options.ini`. Si le fichier principal est illisible, le mod tente de lire la copie de secours en lecture seule.
 - **Fichiers de coffre.** `coffre-1.glc` contient les sacs de la fiche 1. Une copie précédente peut exister dans `coffre-1.glc.bak`. Car Slots ne la recharge jamais automatiquement pour éviter de recréer du butin vendu. Le relevé `.txt` sert uniquement au diagnostic. Ferme le jeu avant de copier le dossier complet.
 
-Pour diagnostiquer un problème, recherche `[GarageLibre]` et `Car Slots v1.0.0` dans `mods/ViceHook.log`. Pour la fiche 1, cherche `coffre persistant #1`. La mention `restauration vérifiée` confirme le succès et `coffre non garanti` indique un risque de perte.
+Pour diagnostiquer un problème, recherche `[GarageLibre]` et `Car Slots v1.0.1` dans `mods/ViceHook.log`. La ligne de démarrage doit afficher `catalogue intégré=327`. Pour la fiche 1, cherche `coffre persistant #1`. La mention `restauration vérifiée` confirme le succès et `coffre non garanti` indique un risque de perte.
 
 ### Compilation
 
@@ -258,7 +260,7 @@ Utilise Visual Studio 2022 ou Build Tools avec les outils C++ x64 et un SDK Wind
 ### Crédits
 
 - [Vodka][vodka] pour le chargement des mods et [ViceHook][vh] pour le [SDK][changes], les [événements du téléphone][phone] et leur [gestion][flow], les [fonctions liées aux véhicules][parts], l’[API des comptes][money], les [transactions d’inventaire][inventory], les [commandes de manette][input] et les [dialogues][dialogs].
-- [ACDevkit et les contributeurs de Kerosene][kerosene] pour les [clés de modèles][src], la gestion des entités, les [identifiants des traceurs][trackers] et les [aperçus des véhicules][preview].
+- [ACDevkit et les contributeurs de Kerosene][kerosene] pour le catalogue adapté de `vehicles.txt` (0.15.0-alpha, noms de modèles issus de ViceViewerVI / OpenVI-CE), les [clés de modèles][src], la gestion des entités, les [identifiants des traceurs][trackers] et les [aperçus des véhicules][preview].
 - [korpsicle et Real Garages VI][rgvi] pour les [recherches sur les coffres][stash] et le [menu Équipement][loadout], ainsi que [ragetools/vi-natives][natives] pour les fonctions d’inventaire.
 - [Mikamari et les contributeurs de VISE][debit] pour le [retrait BuckMe][cash] et les [structures de transaction][structs].
 - [GTA Dojo][dojo], [MeowDB][meow], [GTA Base][base] et [Leonida Insights][hustler] pour les modèles et les tarifs d’enregistrement.
@@ -291,7 +293,7 @@ Les composants issus du [SDK ViceHook][sdk], de [Kerosene](vendor/LICENSE-Kerose
 [parts]: https://github.com/0x000NULL/vicehook/blob/ee5d52a/sdk/inc/main.h
 [garage]: https://github.com/NotHGM/save-garage#trunks
 [menyoo]: https://github.com/joeplenty/menyoo-dx12/issues/63
-[release]: https://github.com/Megavigore33/CarSlots/releases/tag/v1.0.0
+[release]: https://github.com/Megavigore33/CarSlots/releases/tag/v1.0.1
 [rgvi]: https://github.com/korpsicle/real-garages-vi
 [stash]: https://github.com/korpsicle/real-garages-vi/blob/ef48274cb3e1dba2288c7ef6d0a94d4ed13cc03c/docs/research/trunk-stash.md
 [loadout]: https://github.com/korpsicle/real-garages-vi/blob/ef48274cb3e1dba2288c7ef6d0a94d4ed13cc03c/plugin/rgvi_loadout.cpp

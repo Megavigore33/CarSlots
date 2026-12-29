@@ -148,10 +148,8 @@ inline void run(const fs::path& dir) {
     assert(api.classify({92, 94}, m.model) == trunk::Kind::other);
     modelData[0x36c] = 0;
     Names names;
-    std::ofstream(dir / "cars.txt") << "Coupes & Sedans|schafters||title=Schafter S\nBoats|dinghy\n";
-    names.load(dir / "cars.txt");
+    assert(names.load() == 327);
     assert(names.car(m.model) && !names.car(modelKey("dinghy")));
-    fs::remove(dir / "cars.txt");
     links.catalog = &names;
     lockWords[5] = lockWords[6] = 0;
     links.record(0, car, sedan);

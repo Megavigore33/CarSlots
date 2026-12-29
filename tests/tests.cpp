@@ -16,6 +16,32 @@ constexpr uint64_t buffalo = 0x4A107770FE63D53Aull;
 const Car saved{buffalo, {0xFFFF4321, 0x103, 0x104}};
 const Car upgraded{buffalo, {0xFFFF4321, 0x103, 0x105}};
 
+void catalogTest() {
+    Names names;
+    assert(names.load() == 327 && std::size(vehicleModels) == 327);
+    unsigned cars = 0, aliases = 0;
+    for (const auto& row : vehicleModels) {
+        const auto id = modelKey(row.code);
+        assert(id && *row.title && names.get(id) == row.title && names.car(id) == row.car);
+        const auto picture = names.picture(id);
+        constexpr std::string_view prefix = "game-preview:v/";
+        assert(picture.starts_with(prefix) && picture.size() == prefix.size() + 16);
+        assert(picture.find_first_not_of("0123456789abcdef", prefix.size()) == picture.npos);
+        if (row.car) ++cars;
+        if (row.picture) ++aliases;
+    }
+    assert(cars == 134 && aliases == 13);
+    assert(names.get(0x3ff96578a9e94cceull) == "Manana (1977)");
+    assert(names.get(0x96f79e5e3405b7e9ull) == "Coquette D10");
+    assert(names.get(0xe35f4c932b2e9c3full) == "Windsor Drop");
+    assert(names.get(0xfc18bb001eeeab2full) == "Schafter S");
+    assert(names.picture(buffalo) == "game-preview:v/ae8bd287a5d6183d");
+    assert(names.picture(modelKey("cometretro")) == "game-preview:v/b2169b2a71f6d359");
+    assert(names.picture(modelKey("sungrazer")) == "game-preview:v/023c1a15ea019a24");
+    assert(names.get(42) == "0x2a" && names.picture(42).empty() && !names.car(42));
+    puts("OK  Catalogue intégré, 327 noms distincts par clé, catégories, alias et clés sur 16 chiffres.");
+}
+
 void storageTest(const fs::path& dir) {
     assert(modelKey("BUFFALO") == buffalo);
     assert(modelKey("tempesta") == 0xC5DFEB180225A12Aull);
@@ -344,10 +370,9 @@ void bagListTest(const fs::path& dir) {
     assert(bagsInTrunk(4) == "4 сумки в багажнике" && bagsInTrunk(10) == "10 сумок в багажнике");
     language = previous;
     const auto asi = dir / "GarageLibre.asi", data = dir / "GarageLibre";
-    fs::create_directories(dir / "Kerosene");
+    fs::create_directory(dir);
     fs::copy_file(".build/sim/GarageLibre.asi", asi);
-    std::ofstream(dir / "Kerosene/vehicles.txt") << "Muscle|buffalo||title=Buffalo\n"
-        "Muscle|manana|3ff96578a9e94cce|title=Manana (1977)\n";
+    assert(!fs::exists(dir / "Kerosene"));
     Store fleet;
     fleet.open(data);
     constexpr uint64_t manana = 0x3ff96578a9e94cceull;
@@ -379,6 +404,11 @@ void bagListTest(const fs::path& dir) {
     start(asi);
     frame(VK_END);
     initial();
+    assert(m.drawn == 0 && std::string_view(m.imagePath) == "game-preview:v/ae8bd287a5d6183d");
+    for (int i = 0; i < 3; ++i) frame(VK_DOWN);
+    assert(m.drawn == 0 && std::string_view(m.imagePath) == "game-preview:v/83d3cbf4ffa1291a");
+    assert(strstr(m.screen, "Manana (1977) - 1 sac dans le coffre"));
+    for (int i = 0; i < 3; ++i) frame(VK_UP);
     frame(VK_LEFT);
     assert(strstr(m.screen, "100\nManana (1977) - 2 sacs dans le coffre"));
     frame(VK_RIGHT);
@@ -411,36 +441,35 @@ void bagListTest(const fs::path& dir) {
     frame(VK_DOWN);
     frame(VK_RETURN);
     frame(VK_END);
-    assert(strstr(m.screen, "01\nBuffalo - 1 sac dans le coffre\n02\n") && !m.visible && !m.deleteCalls);
+    assert(strstr(m.screen, "01\nBuffalo (2007) - 1 sac dans le coffre\n02\n") && !m.visible && !m.deleteCalls);
     assert(!strstr(m.screen, "Coffre  #") && !strstr(m.screen, "Sorti"));
     frame(VK_RETURN);
     assert(!strstr(m.screen, "Libérer") && strstr(m.screen, "Appeler le véhicule"));
     frame(VK_RETURN);
     frame(VK_END);
-    assert(m.moves == 1 && m.spawns == 1 && strstr(m.screen, "Buffalo - 1 sac dans le coffre\nSorti\n"));
+    assert(m.moves == 1 && m.spawns == 1 && strstr(m.screen, "Buffalo (2007) - 1 sac dans le coffre\nSorti\n"));
     // Pendant que la liste reste ouverte, la prochaine sauvegarde du coffre vide
     // doit retirer le compteur, même si la page et la sélection ne changent pas.
     m.items = 0;
     m.onWheels = true;
     Sleep(1600);
     frame();
-    assert(strstr(m.screen, "01\nBuffalo\nSorti\n02\n") && !strstr(m.screen, "Buffalo - "));
+    assert(strstr(m.screen, "01\nBuffalo (2007)\nSorti\n02\n") && !strstr(m.screen, "Buffalo (2007) - "));
     m.items = 1;
     frame(VK_RETURN);
     frame(VK_BACK);
-    assert(strstr(m.screen, "Buffalo - 1 sac dans le coffre\nSorti\n"));
+    assert(strstr(m.screen, "Buffalo (2007) - 1 sac dans le coffre\nSorti\n"));
     stop();
     start(asi);
     frame(VK_END);
-    assert(strstr(m.screen, "01\nBuffalo - 1 sac dans le coffre\n02\n") && !m.spawns && !m.inventoryReads);
+    assert(strstr(m.screen, "01\nBuffalo (2007) - 1 sac dans le coffre\n02\n") && !m.spawns && !m.inventoryReads);
     stop();
     for (auto file : {"options.ini", "vehicules.gl", "vehicules.gl.bak", "coffre-1.txt", "coffre-1.glc",
                       "coffre-1.glc.bak", "coffre-2.glc", "coffre-3.glc", "coffre-4.glc", "coffre-5.glc", "coffre-6.glc",
                       "coffre-6.glc.bak", "coffre-7.glc", "coffre-8.txt", "coffre-9.glc", "coffre-100.glc"})
         fs::remove(data / file);
     fs::remove(data);
-    fs::remove(dir / "Kerosene/vehicles.txt");
-    fs::remove(dir / "Kerosene");
+    assert(!fs::exists(dir / "Kerosene"));
     fs::remove(asi);
     fs::remove(dir);
     puts("OK  Liste des sacs, fichiers vérifiés, 100e fiche, langues, rangement et redémarrage sans livraison.");
@@ -620,8 +649,7 @@ void features(const fs::path& dir) {
 void integration(const fs::path& dir) {
     const auto asi = dir / L"GarageLibre.asi", data = dir / L"GarageLibre";
     fs::copy_file(L".build/sim/GarageLibre.asi", asi);
-    fs::create_directory(dir / "Kerosene");
-    std::ofstream(dir / "Kerosene/vehicles.txt") << "Muscle|buffalo||title=Buffalo\n";
+    assert(!fs::exists(dir / "Kerosene"));
     host = ConvertThreadToFiber(nullptr);
     assert(host);
     start(asi, true, 1234);
@@ -667,7 +695,7 @@ void integration(const fs::path& dir) {
     assert(strstr(m.message, "illisibles") && !fs::exists(data / L"vehicules.gl"));
     m.unreadable = false;
     frame(VK_RETURN);
-    assert(!m.locked && strstr(m.message, "Buffalo"));
+    assert(!m.locked && strstr(m.message, "Buffalo (2007)"));
     Store check;
     check.open(data);
     assert(check.used() == 1 && check[0] == saved);
@@ -690,6 +718,7 @@ void integration(const fs::path& dir) {
     m.picture = -2;
     frame(VK_END);
     assert(strstr(m.screen, "Chargement") && m.drawn == -1);
+    assert(strstr(m.screen, "Buffalo (2007)") && !m.thumbKey[0]);
     assert("game-preview:v/" + hex(modelKey("grid_sml_l_veh_buffalo")) == m.imagePath);
     m.picture = 0;
     Sleep(130);
@@ -757,7 +786,7 @@ void integration(const fs::path& dir) {
     frame(VK_RETURN);
     assert(!m.locked && !m.visible && m.frozen && m.collisionOff && !m.deleteCalls);
     frame(VK_END);
-    assert(strstr(m.screen, "Buffalo\n") && !strstr(m.screen, "Coffre  #") && !strstr(m.screen, "Sorti"));
+    assert(strstr(m.screen, "Buffalo (2007)\n") && !strstr(m.screen, "Coffre  #") && !strstr(m.screen, "Sorti"));
     frame(VK_RETURN);
     assert(strstr(m.screen, "Appeler le véhicule") && !strstr(m.screen, "Libérer"));
     frame(VK_RETURN);
@@ -770,7 +799,7 @@ void integration(const fs::path& dir) {
     frame(VK_RETURN);
     assert(!m.locked && !m.visible && m.frozen && m.collisionOff && !m.deleteCalls);
     frame(VK_END);
-    assert(strstr(m.screen, "Buffalo\n") && !strstr(m.screen, "Rangé  #") && !strstr(m.screen, "Sorti"));
+    assert(strstr(m.screen, "Buffalo (2007)\n") && !strstr(m.screen, "Rangé  #") && !strstr(m.screen, "Sorti"));
     frame(VK_RETURN);
     assert(strstr(m.screen, "Appeler le véhicule") && strstr(m.screen, "Libérer"));
     frame(VK_RETURN);
@@ -1009,6 +1038,7 @@ int main() {
     auto dir = fs::absolute(L".build/sim") / ("trial-" + std::to_string(GetCurrentProcessId())
                                                + "-" + std::to_string(GetTickCount64()));
     assert(fs::create_directory(dir));
+    catalogTest();
     storageTest(dir / L"test-disque");
     trunktest::run(dir / L"test-coffre");
     restoretest::run(dir / L"test-restauration");
@@ -1029,8 +1059,7 @@ int main() {
         fs::remove(dir / sub / L"vehicules.gl.bak");
         fs::remove(dir / sub);
     }
-    fs::remove(dir / L"Kerosene/vehicles.txt");
-    fs::remove(dir / L"Kerosene");
+    assert(!fs::exists(dir / L"Kerosene"));
     fs::remove(dir / L"GarageLibre.asi");
     fs::remove(dir);
     puts("Tous les tests hors jeu ont réussi.");

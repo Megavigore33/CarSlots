@@ -385,13 +385,14 @@ public:
             tell(t(T::BankCheck));
         }
         log(registration.canBank() ? "BuckMe disponible" : "BuckMe indisponible, espèces uniquement");
-        names.load(mods / L"Kerosene" / L"vehicles.txt");
+        const auto modelCount = names.load();
         delivery.copies.catalog = &names;
         preview.init();
         const bool tile = phone::install();
         shops.init();
         icon.init(mods, instance);
-        log("Car Slots v1.0.0 langue=" + std::string(locales[language]) + " téléphone=" + std::string(tile ? "actif" : "indisponible")
+        log("Car Slots v1.0.1 langue=" + std::string(locales[language]) + " téléphone=" + std::string(tile ? "actif" : "indisponible")
+            + " catalogue intégré=" + std::to_string(modelCount)
             + " emplacements=" + std::to_string(store.used()) + "/" + std::to_string(capacity));
         if (!store.canWrite()) tell(store.recovered ? t(T::Recovered)
                                                   : t(T::DataError));
