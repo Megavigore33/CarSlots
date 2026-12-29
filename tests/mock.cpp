@@ -39,6 +39,11 @@ VH_API void logLine(const char* line) { puts(line); }
 VH_API void showNotification(const char* line) { strcpy_s(m.message, line); }
 VH_API float getTextWidth(const char* text, float size) { return float(strlen(text)) * size * 0.29f; }
 VH_API void drawText(const char* line, float, float, float, uint32_t, int) {
+    if (m.recording) {
+        assert(!strcmp(line, "Car Slots"));
+        m.named = true;
+        return;
+    }
     strcat_s(m.screen, line);
     strcat_s(m.screen, "\n");
 }
@@ -71,7 +76,10 @@ VH_API void drawImage(int texture, float x, float y, float w, float h, float opa
 }
 VH_API BOOL memRead(const void* p, void* out, size_t size) { memcpy(out, p, size); return TRUE; }
 VH_API BOOL nativeWatch(uint64_t event, NativeWatcher callback) {
-    if (m.hook >= 0x001500) { m.shopWatcher = callback; return TRUE; }
+    if (m.hook >= 0x001500 && (event != 0x0D8086C86FDC8EFCull || m.shopWatcher)) {
+        m.shopWatcher = callback;
+        return TRUE;
+    }
     assert(event == 0x0D8086C86FDC8EFCull);
     m.watcher = callback;
     return TRUE;
@@ -115,7 +123,28 @@ VH_API void uiPictureRestore(uint64_t key) {
     m.swapped = 0;
 }
 VH_API BOOL phoneAppRemove(uint32_t tile) { assert(m.tile == tile); m.tile = 0; return TRUE; }
-VH_API int phoneAppShown(uint32_t tile) { return m.tile == tile ? 1 : -1; }
+VH_API int phoneAppShown(uint32_t tile) { return m.tile == tile ? m.shown : -1; }
+VH_API BOOL phoneScreenOpen() { return m.phoneOpen; }
+VH_API int layerBegin(int layer) {
+    assert(layer == 0 && !m.recording && !m.layers);
+    m.recording = true;
+    ++m.layers;
+    return 73;
+}
+VH_API void layerEnd() {
+    assert(m.recording && m.named);
+    m.recording = false;
+}
+VH_API BOOL phoneScreenShow(int layer) {
+    assert(m.layers && !m.recording && (layer == 73 || (!layer && m.caption)));
+    if (layer && m.refuseCaption) return FALSE;
+    m.caption = layer;
+    return TRUE;
+}
+VH_API void layerFree(int layer) {
+    assert(m.layers && layer == 73 && !m.caption);
+    --m.layers;
+}
 VH_API BOOL spawnVehicle(uint64_t key, Vector3 pos, float, Vehicle* out) {
     m.pos = pos;
     ++m.spawns;
@@ -412,7 +441,7 @@ VH_API uint64_t* nativeCall() {
     case 0x40A63F48119529C5ull: results[0] = m.attached; break;
     case 0xA89B909E4BE89767ull: results[0] = m.inside; break;
     case 0x805BFB3500369134ull: results[0] = args[0] == original || m.visible; break;
-    case 0x7D0DA88AD501AD08ull: results[0] = true; break;
+    case 0x7D0DA88AD501AD08ull: results[0] = m.phoneTask; break;
     case 0xF7D1A79123E63D77ull:
         m.mission = true;
         assert((args[0] == copy && args[1] == copy + uint64_t(m.spawns))

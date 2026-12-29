@@ -17,6 +17,8 @@ struct Mock {
     void* host = nullptr;
     void (*onWait)() = nullptr;
     uint32_t version = 1794606036, tile = 0;
+    int shown = 1, caption = 0, layers = 0;
+    bool phoneTask = true, phoneOpen = false, recording = false, named = false, refuseCaption = false;
     int lang = 1, charges = 0, refunds = 0, reads = 0;
     int64_t money = 25000;
     bool failPayment = false, failRefund = false;

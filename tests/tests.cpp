@@ -317,10 +317,11 @@ void frame(DWORD key = 0) {
     if (key) m.keyboard(key, 1, 0, FALSE, FALSE, FALSE, FALSE);
     SwitchToFiber(fiber);
 }
-void start(const fs::path& asi, bool phone = true, uint32_t version = build) {
+void start(const fs::path& asi, bool phone = true, uint32_t version = build, uint32_t hook = 0x000D00) {
     m = Mock{};
     m.host = host;
     m.version = version;
+    m.hook = hook;
     m.allowPhone = phone;
     plugin = LoadLibraryW(asi.c_str());
     if (!plugin) printf("LoadLibrary erreur %lu\n", GetLastError());
@@ -332,12 +333,98 @@ void start(const fs::path& asi, bool phone = true, uint32_t version = build) {
 void stop() {
     m.unload();
     DeleteFiber(fiber);
-    assert(FreeLibrary(plugin) && !m.keyboard && !m.run && !m.tile && !m.tileSwap);
+    assert(FreeLibrary(plugin) && !m.keyboard && !m.run && !m.tile && !m.tileSwap && !m.layers && !m.caption);
 }
 void poll(uint32_t event, uint32_t value, uint32_t channel = 0xC44A10D7, uint64_t ok = 1) {
     uint64_t data[2]{event, value};
     uint64_t args[2]{channel, reinterpret_cast<uint64_t>(data)};
     m.watcher(0x0D8086C86FDC8EFCull, args, 2, &ok);
+}
+void phoneTest() {
+    using phone::Launch;
+    m = Mock{};
+    m.hook = 0x002100;
+    m.phoneTask = false;
+    assert(phone::install());
+    phone::Home home;
+    home.caption.init();
+    auto tick = [&](uint64_t now, bool a = false, bool cancel = false, bool ready = true) {
+        return home.tick(now, ready, a, cancel);
+    };
+    auto focus = [] { poll(phone::focus, m.tile); };
+    auto choose = [] { poll(phone::selectItem, phone::launch); };
+    auto leave = [] { poll(phone::selectItem, 0xDE4D21CB); };
+    auto settings = [] { poll(phone::focus, 0xA4FEB6F7); };
+    // Premier écran, focus transitoire et autre application.
+    m.phoneOpen = true;
+    focus();
+    assert(tick(100) == Launch::none && !home.hint && !m.caption);
+    settings();
+    choose();
+    assert(tick(135, true) == Launch::none && tick(300) == Launch::none && !m.caption);
+    // L'événement explicite est immédiat même avant l'affichage du nom.
+    focus();
+    choose();
+    assert(tick(400, true) == Launch::event && tick(500) == Launch::none);
+    assert(tick(560) == Launch::none && m.named && m.caption && !home.hint);
+    assert(tick(580, true) == Launch::none);
+    leave();
+    assert(tick(700) == Launch::none && !m.caption && !home.hint);
+    choose();
+    assert(tick(710) == Launch::none);
+    // Appui sans ITEM_SELECTED, puis événement en retard ou navigation.
+    focus();
+    assert(tick(800, true) == Launch::none && tick(912) == Launch::button && tick(920) == Launch::none);
+    assert(tick(1000, true) == Launch::none);
+    choose();
+    assert(tick(1020) == Launch::event && tick(1100) == Launch::none);
+    assert(tick(1120, true) == Launch::none);
+    settings();
+    focus();
+    assert(tick(1300) == Launch::none && tick(1500) == Launch::none && m.caption);
+    assert(tick(1510, true) == Launch::none && tick(1520, false, true) == Launch::none);
+    assert(tick(1600) == Launch::none);
+    assert(tick(1610, true) == Launch::none && tick(2100) == Launch::none);
+    // Une nouvelle grille ne réutilise jamais l'ancienne sélection.
+    ++m.shown;
+    choose();
+    assert(tick(2200, true) == Launch::none && !m.caption && !home.hint);
+    assert(tick(2400) == Launch::none);
+    ++m.shown;
+    focus();
+    assert(tick(2500) == Launch::none && tick(2700) == Launch::none && m.caption);
+    m.phoneOpen = false;
+    assert(tick(2710, true) == Launch::none && !m.caption);
+    m.phoneOpen = true;
+    assert(tick(2840) == Launch::none && !m.caption);
+    focus();
+    choose();
+    leave();
+    assert(tick(2850, true) == Launch::none);
+    m.phoneOpen = false;
+    focus();
+    assert(tick(2860, true) == Launch::none);
+    m.phoneOpen = true;
+    assert(tick(2980) == Launch::none);
+    leave();
+    focus();
+    choose();
+    assert(tick(2985, true, false, false) == Launch::none);
+    assert(tick(2990) == Launch::none);
+    leave();
+    // Un échec du dessin ne doit ni bloquer l'accès ni libérer une autre couche.
+    m.refuseCaption = true;
+    focus();
+    assert(tick(3000) == Launch::none && tick(3200) == Launch::none && home.hint && !m.caption);
+    choose();
+    assert(tick(3300) == Launch::event);
+    assert(tick(3320, true) == Launch::none);
+    poll(phone::selectItem, 0x1234);
+    assert(tick(3370) == Launch::none && tick(3500) == Launch::none);
+    home.caption.shutdown();
+    assert(!m.layers && !m.caption);
+    phone::remove();
+    puts("OK  Focus du téléphone, validation rapide, secours A, fermeture, nouvelle grille et légende.");
 }
 void call() {
     frame(VK_END);
@@ -671,6 +758,9 @@ void integration(const fs::path& dir) {
     poll(select, 0x1234);
     poll(select, launch, 0xC44A10D7, 0);
     frame();
+    assert(!m.locked && !strstr(m.screen, "Car Slots"));
+    Sleep(160);
+    frame();
     assert(!m.locked && strstr(m.screen, "Car Slots"));
     poll(select, launch);
     frame(VK_GAMEPAD_A);
@@ -712,6 +802,32 @@ void integration(const fs::path& dir) {
     assert(check[0] == saved && !m.trackerRemovals && !m.owned && !m.wakes);
     stop();
     puts("OK  Chargement ASI, événements téléphone, manette, capture et refus.");
+
+    start(asi, true, build, 0x002100);
+    assert(m.watcher && m.shopWatcher && m.watcher != m.shopWatcher);
+    m.phoneOpen = true;
+    m.phoneTask = false;
+    poll(focus, m.tile);
+    frame();
+    Sleep(165);
+    frame();
+    assert(!m.locked && m.caption && !strstr(m.screen, "Car Slots"));
+    frame(VK_GAMEPAD_A);
+    Sleep(85);
+    frame();
+    assert(!m.caption && m.locked && strstr(m.screen, "Page 1 / 10"));
+    stop();
+
+    start(asi);
+    poll(focus, m.tile);
+    frame(VK_RETURN);
+    assert(!m.locked);
+    Sleep(125);
+    frame();
+    assert(m.locked && strstr(m.screen, "Page 1 / 10"));
+    frame(VK_GAMEPAD_A);
+    assert(strstr(m.screen, "Page 1 / 10"));
+    stop();
 
     start(asi, false);
     assert(!m.tile && strstr(m.message, "Fin"));
@@ -1052,6 +1168,7 @@ int main() {
     recallTest(dir / L"test-rappel");
     workshopTest(dir / L"test-atelier");
     banktest::runTests(dir / L"test-buckme");
+    phoneTest();
     integration(dir);
     fs::remove(dir / L"GarageLibre/coffre-1.txt");
     for (auto sub : {L"GarageLibre", L"test-disque", L"test-rappel", L"test-atelier"}) {

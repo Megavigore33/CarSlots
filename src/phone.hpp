@@ -1,7 +1,7 @@
 #pragma once
 #include <main.h>
 #include <natives.h>
-#include <atomic>
+#include <mutex>
 #include "names.hpp"
 
 namespace gl::phone {
@@ -9,10 +9,8 @@ namespace gl::phone {
 // (src/flow.cpp et docs/compat/larp-20261219-l2-phone-read.txt).
 constexpr uint64_t poll = 0x0D8086C86FDC8EFCull;
 constexpr uint32_t channel = 0xC44A10D7, focus = 0x984750E7, selectItem = 0xB841988C;
-constexpr uint32_t launch = 0xE15DE0A1, tile = 0x474C4201;
+constexpr uint32_t launch = 0xE15DE0A1, exitScreen = 0xDE4D21CB, tile = 0x474C4201;
 constexpr uint64_t defaultIcon = 0x7F76BAFA77B67264ull;
-inline std::atomic<uint64_t> focusedAt{0};
-inline std::atomic<bool> selected{false};
 inline bool enabled = false;
 // VH_BLOCK_PAD_NAV couvre seulement la croix, A et B. PHONE_HOME associe
 // MenuOption à INPUT_GAME_MENU_OPTION, sur le même bouton que INPUT_FRONTEND_X.
@@ -104,19 +102,149 @@ struct Icon {
     }
 };
 
-// Cette fonction peut être appelée par plusieurs threads de ViceHook. Lecture
-// du résultat seulement. Toutes les actions ont lieu sur la fibre du script.
+// Le jeu peut envoyer plusieurs messages entre deux images. Conserver leur
+// ordre, y compris une sortie suivie d'un retour sur la même icône.
+struct Events {
+    bool ours = false, fresh = false, left = false, chosen = false, other = false;
+};
+inline Events events;
+inline std::mutex eventLock;
+inline Events takeEvents() {
+    std::lock_guard lock(eventLock);
+    const Events copy = events;
+    events = {copy.ours};
+    return copy;
+}
+
+// Aucune attente de script, lecture du téléphone ou action de jeu sous le verrou.
 inline void observe(uint64_t, const uint64_t* args, int count, const uint64_t* result) {
     if (!args || count < 2 || !result || !(result[0] & 255) ||
         uint32_t(args[0]) != channel || !args[1]) return;
     uint64_t event[2]{};
     if (!memRead(reinterpret_cast<const void*>(args[1]), event, sizeof event)) return;
     const auto kind = uint32_t(event[0]), value = uint32_t(event[1]);
-    if (kind == focus) focusedAt = value == tile ? GetTickCount64() : 0;
-    if (kind == selectItem && value == launch && focusedAt.load() != 0) selected = true;
+    if (kind != focus && kind != selectItem) return;
+    std::lock_guard lock(eventLock);
+    if (kind == focus && value == tile) {
+        events.ours = events.fresh = true;
+    } else if (kind == focus || value == exitScreen) { // TEMP_EXIT_SCREEN, fermeture ou retour
+        events = {};
+        events.left = true;
+    } else if (events.ours) {
+        if (value == launch) events.chosen = true;
+        else events.other = true;
+    }
 }
 
+// ViceHook 0.24+ peut peindre le nom à l'emplacement des légendes du jeu.
+// La couche est facultative et ne doit jamais conditionner l'ouverture.
+struct Caption {
+    BOOL (*open)() = nullptr;
+    BOOL (*show)(int) = nullptr;
+    int (*begin)(int) = nullptr;
+    void (*end)() = nullptr;
+    void (*release)(int) = nullptr;
+    int layer = 0;
+    bool visible = false;
+
+    void init() {
+        auto module = GetModuleHandleW(L"ViceHook.dll");
+        if (!module || getHookVersion() < 0x001800) return;
+        open = std::bit_cast<decltype(open)>(GetProcAddress(module, "phoneScreenOpen"));
+        show = std::bit_cast<decltype(show)>(GetProcAddress(module, "phoneScreenShow"));
+        begin = std::bit_cast<decltype(begin)>(GetProcAddress(module, "layerBegin"));
+        end = std::bit_cast<decltype(end)>(GetProcAddress(module, "layerEnd"));
+        release = std::bit_cast<decltype(release)>(GetProcAddress(module, "layerFree"));
+        if (open) open(); // Commence l'observation avant la première ouverture.
+    }
+    bool display(bool wanted) {
+        if (visible == wanted) return visible;
+        if (!wanted) {
+            show(0);
+            visible = false;
+            return false;
+        }
+        if (!show || !begin || !end || !release) return false;
+        if (!layer) {
+            layer = begin(0);
+            if (layer <= 0) { layer = 0; return false; }
+            constexpr uint32_t background = 0x112124ED;
+            drawRect(0.35f, 0.85f, 0.30f, 0.055f, background);
+            for (float edge : {0.33f, 0.65f})
+                drawRect(edge, 0.861f, 0.02f, 0.033f, background);
+            drawText("Car Slots", 0.5f, 0.864f, 0.025f, 0xFFFFFFFF, 1);
+            end();
+        }
+        visible = show(layer) != FALSE;
+        if (!visible) show = nullptr; // Repli sur le bandeau classique.
+        return visible;
+    }
+    void shutdown() {
+        display(false);
+        if (layer) release(layer);
+        layer = 0;
+    }
+};
+
+enum class Launch { none, event, button };
+struct Home {
+    Caption caption;
+    int lastShown = 0;
+    uint64_t since = 0, pressedAt = 0;
+    bool sawScreen = false, sawPhone = false, hint = false;
+
+    Launch tick(uint64_t now, bool ready, bool accept, bool cancel) {
+        if (!enabled) return Launch::none;
+        const int shown = phoneAppShown(tile); // Compteur de grilles, pas un test de visibilité.
+        const auto e = takeEvents();
+        if (shown != lastShown) {
+            if (!lastShown && shown > 0) logLine("[GarageLibre] icône affichée pour la première fois");
+            lastShown = shown;
+            since = pressedAt = 0;
+        }
+        if (e.left || !e.ours || shown <= 0) since = pressedAt = 0;
+        if (e.fresh && shown > 0 && !since) {
+            since = now;
+            sawScreen = sawPhone = false;
+            logLine(("[GarageLibre] focus Car Slots, accueil=" + std::to_string(shown)).c_str());
+        }
+        const bool screen = since && caption.open && caption.open();
+        if (screen) sawScreen = true;
+        const bool active = since && (screen || (!sawScreen &&
+            PED::IS_PED_RUNNING_MOBILE_PHONE_TASK(PLAYER::PLAYER_PED_ID(), FALSE)));
+        // Une transition ouvert -> fermé invalide le focus. Sans signal
+        // de visibilité fiable, seul l'événement explicite peut ouvrir la liste.
+        if (active) sawPhone = true;
+        else if (sawPhone) since = pressedAt = 0;
+
+        Launch result = Launch::none;
+        if (!ready || !since || cancel) pressedAt = 0;
+        else if (e.chosen) result = Launch::event;
+        else if (e.other || !active) {
+            if (accept) logLine(e.other ? "[GarageLibre] accès téléphone ignoré, autre action"
+                                       : "[GarageLibre] accès téléphone ignoré, écran non détecté");
+            pressedAt = 0;
+        } else {
+            // Laisser arriver ITEM_SELECTED ou une perte de focus avant de
+            // traiter le bouton seul. Ne pas rejouer un appui après une pause.
+            if (accept) pressedAt = now;
+            if (pressedAt && now - pressedAt > 350) pressedAt = 0;
+            if (pressedAt && now - pressedAt >= 65 && now - since >= 100)
+                result = Launch::button;
+        }
+        if (result != Launch::none) pressedAt = 0;
+        const bool stable = ready && !cancel && active && since && now - since >= 140 && result == Launch::none;
+        const bool named = caption.display(stable && screen);
+        hint = stable && !named;
+        return result;
+    }
+};
+
 inline bool install() {
+    {
+        std::lock_guard lock(eventLock);
+        events = {};
+    }
     enabled = getHookFeature("phoneAppAdd") == 1 && nativeWatch(poll, observe)
               && phoneAppAdd(tile, defaultIcon);
     return enabled;

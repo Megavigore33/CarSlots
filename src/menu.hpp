@@ -38,8 +38,7 @@ class Menu {
         return selectedStored && delivery.copies.storedId(slot) && !delivery.copies.emptyHold(slot) ? 1 : 3;
     }
     uint64_t refreshAt = 0;
-    int lastShown = 0;
-    bool focusLogged = false;
+    phone::Home home;
     uint64_t ignoreUntil = 0;
     Settings settings;
     Registration registration;
@@ -389,9 +388,10 @@ public:
         delivery.copies.catalog = &names;
         preview.init();
         const bool tile = phone::install();
+        if (tile) home.caption.init();
         shops.init();
         icon.init(mods, instance);
-        log("Car Slots v1.0.1 langue=" + std::string(locales[language]) + " téléphone=" + std::string(tile ? "actif" : "indisponible")
+        log("Car Slots v1.0.2 langue=" + std::string(locales[language]) + " téléphone=" + std::string(tile ? "actif" : "indisponible")
             + " catalogue intégré=" + std::to_string(modelCount)
             + " emplacements=" + std::to_string(store.used()) + "/" + std::to_string(capacity));
         if (!store.canWrite()) tell(store.recovered ? t(T::Recovered)
@@ -401,6 +401,7 @@ public:
     void shutdown() {
         delivery.cancel();
         delivery.copies.releaseStored();
+        home.caption.shutdown();
         icon.shutdown();
         phone::remove();
     }
@@ -409,20 +410,10 @@ public:
         const auto key = std::exchange(pressed, Key::none);
         const auto now = GetTickCount64();
         icon.tick(now);
-        bool launch = phone::selected.exchange(false) && phone::enabled;
-        if (phone::enabled) {
-            const int shown = phoneAppShown(phone::tile);
-            if (shown != lastShown) {
-                if (shown > 0 && lastShown == 0) log("icône affichée pour la première fois");
-                lastShown = shown;
-            }
-            if (!focusLogged && (launch || phone::focusedAt.load())) {
-                log("focus reçu sur l’icône du téléphone");
-                focusLogged = true;
-            }
-            launch = launch && shown > 0;
-        }
         const bool returning = delivery.copies.pending();
+        const auto source = home.tick(now, page == Page::hidden && now >= ignoreUntil && !returning && !delivery.busy(),
+            key == Key::ok, key != Key::none && key != Key::ok);
+        const bool launch = source != phone::Launch::none;
         const bool freeInput = page == Page::hidden && key == Key::none && !launch;
         if (shops.tick(now, delivery.copies, store, settings.removeSold, freeInput)) {
             close();
@@ -447,20 +438,18 @@ public:
         delivery.copies.scanParking(now, store);
         delivery.copies.workshop.tick(now, store);
         if (page == Page::hidden) {
-            if (key == Key::toggle || (launch && now >= ignoreUntil)) {
+            if (key == Key::toggle || launch) {
                 if (!game::available(PLAYER::PLAYER_PED_ID())) return;
                 settings.apply();
                 icon.report();
-                log(launch ? "ouverture par téléphone" : "ouverture par Fin");
+                log(!launch ? "ouverture par Fin" : source == phone::Launch::button
+                    ? "ouverture par téléphone (secours A/Entrée)" : "ouverture par téléphone (événement)");
                 page = Page::list;
                 refreshAt = 0;
                 // Ne pas transmettre au menu la même validation qui ouvre l'application.
                 ignoreUntil = launch ? now + 250 : now;
             } else {
-                auto focus = phone::focusedAt.load();
-                if (phone::enabled && focus && now >= ignoreUntil &&
-                    (now - focus < 2500 || (now - focus < 120000 &&
-                     PED::IS_PED_RUNNING_MOBILE_PHONE_TASK(PLAYER::PLAYER_PED_ID(), FALSE)))) {
+                if (home.hint) {
                     drawRect(x, 0.12f, w, 0.056f, dark);
                     label("Car Slots", left, 0.131f, 0.025f, mint);
                     label(t(T::Opening), right, 0.135f, 0.018f, white, 2, 0.18f);
