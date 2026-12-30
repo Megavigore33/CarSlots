@@ -17,12 +17,42 @@ struct Parking {
             return std::abs(p.z - a.z) <= height && std::hypot(p.x - a.x, p.y - a.y) <= radius;
         }
     };
+    enum class Match { none, plate, parts, newPlate, moved, nearby };
     std::array<Spot, capacity> spots{};
     std::array<Vehicle, capacity> candidate{};
+    std::array<uint64_t, capacity> candidateAt{}, candidatePlate{}, reportAt{};
+    std::array<uint32_t, capacity> candidateParts{};
+    std::array<Match, capacity> basis{};
+    // Un véhicule garé peut rester géré par le jeu jusqu'à sa reprise.
+    // Cette observation ne donne aucun droit de modifier le véhicule.
+    std::array<bool, capacity> observed{};
     fs::path path;
     std::string original;
-    uint64_t due = 0;
+    uint64_t due = 0, lastScan = 0, loadUntil = 0;
     bool dirty = false;
+
+    void dismiss(int slot) {
+        candidate[slot] = {};
+        observed[slot] = false;
+    }
+    void dismissAll() {
+        candidate.fill({});
+        observed.fill(false);
+    }
+    void suspend() {
+        lastScan = 0;
+        dismissAll();
+    }
+    bool loading(uint64_t now) {
+        // Premier passage jouable, retour du fondu ou reprise après une
+        // interruption des scripts lors du chargement d'une sauvegarde.
+        if (!lastScan || now > lastScan + 5000) {
+            dismissAll();
+            loadUntil = now + 30000;
+        }
+        lastScan = now;
+        return now < loadUntil;
+    }
 
     static uint32_t fingerprint(std::vector<uint32_t> parts) {
         std::erase_if(parts, game::tracker);
@@ -88,7 +118,7 @@ struct Parking {
     void clear(int slot) {
         if (spots[slot].model) dirty = true;
         spots[slot] = {};
-        candidate[slot] = {};
+        dismiss(slot);
     }
     void flush() {
         if (!list || !dirty) return;
@@ -98,7 +128,7 @@ struct Parking {
         if ((original.empty() ? state != Store::Read::missing : state != Store::Read::ok || original != previous)
             || !Store::atomicWrite(path, next)) {
             list = nullptr;
-            candidate.fill({});
+            dismissAll();
             return log("parking.glp modifié ou inaccessible, suivi suspendu");
         }
         original = std::move(next);
@@ -112,21 +142,77 @@ struct Parking {
         if (!game::sane(p)) return;
         const auto id = number(v);
         auto& s = spots[slot];
-        if (s.model == model && s.nearSpot(p, .75f, .6f) && (!id || id == s.number)) return;
+        const bool samePlace = s.model == model && s.nearSpot(p, .75f, .6f);
+        if (samePlace && s.parts && (!id || id == s.number)) return;
         std::vector<uint32_t> parts;
         if (!game::readParts(v, parts) || parts.empty()) return;
         const auto stamp = fingerprint(parts);
         if (!stamp && !id) return;
-        s = {model, id, stamp, int(std::round(p.x * 10)), int(std::round(p.y * 10)), int(std::round(p.z * 10))};
+        if (samePlace && !stamp && (!id || id == s.number)) return;
+        // Une plaque peut manquer le temps que le jeu reconstruise son objet.
+        const auto plateId = !id && s.model == model ? s.number : id;
+        s = {model, plateId, stamp, int(std::round(p.x * 10)), int(std::round(p.y * 10)), int(std::round(p.z * 10))};
         dirty = true;
         log("stationnement enregistré emplacement=" + std::to_string(slot + 1) + " modèle=" + hex(model)
             + (id ? " avec plaque" : " sans plaque"));
     }
-    // Une plaque différente exclut le véhicule. Sans plaque exploitable, exiger
-    // la même place et toutes les pièces, y compris leurs multiplicités.
-    bool match(int slot, Vector3 p, uint64_t id, uint32_t parts) const {
+    static bool uniqueModel(int slot, const Store& store) {
+        for (int i = 0; i < capacity; ++i)
+            if (i != slot && store[i].model == store[slot].model) return false;
+        return true;
+    }
+    // La livraison peut ajouter des pièces. Ne tolérer aucune pièce
+    // manquante, même quand plusieurs exemplaires ont le même identifiant.
+    static bool sameBuild(const Car& record, std::vector<uint32_t> live, size_t minimum = 32) {
+        auto saved = record.parts;
+        std::erase_if(live, game::tracker);
+        std::erase_if(saved, game::tracker);
+        if (saved.size() < minimum || live.size() < saved.size() || live.size() > saved.size() + 2) return false;
+        std::sort(saved.begin(), saved.end());
+        std::sort(live.begin(), live.end());
+        return std::includes(live.begin(), live.end(), saved.begin(), saved.end());
+    }
+    Match match(int slot, Vector3 p, uint64_t id, Vehicle v, const Store& store) const {
         const auto& s = spots[slot];
-        if (s.number) return s.number == id && s.nearSpot(p, 14.f, 3.f);
-        return s.parts && s.parts == parts && s.nearSpot(p, 2.5f, 1.8f);
+        const bool samePlate = id && id == s.number;
+        if (samePlate && s.nearSpot(p, 14.f, 3.f)) return Match::plate;
+        // Pas de rattrapage d'un autre étage du même parking.
+        if (samePlate && std::abs(p.z - s.pos().z) > 3.f) return Match::none;
+        if (!samePlate && !s.nearSpot(p, 2.5f, 1.8f)) return Match::none;
+        std::vector<uint32_t> live;
+        if (!game::readParts(v, live) || live.size() >= maxParts) return Match::none;
+        const bool exact = s.parts && s.parts == fingerprint(live);
+        if (!s.number && exact) return Match::parts;
+        // Ne jamais deviner entre deux exemplaires du modèle dans la collection.
+        if (!uniqueModel(slot, store)) return Match::none;
+        if (samePlate) return exact ? Match::moved : Match::none;
+        if (!id || !s.number) return exact || sameBuild(store[slot], live) ? Match::parts : Match::none;
+        // Deux plaques lisibles mais distinctes exigent trois preuves :
+        // même place, empreinte complète du parking et configuration de la fiche.
+        if (s.nearSpot(p, 1.5f, 1.2f) && exact && sameBuild(store[slot], live)) return Match::newPlate;
+        return Match::none;
+    }
+    bool confirm(int slot, Vehicle v, uint64_t plateId, Match kind, uint64_t now, uint32_t stamp) {
+        if (candidate[slot] != v || candidatePlate[slot] != plateId || basis[slot] != kind
+            || candidateParts[slot] != stamp) {
+            observed[slot] = false;
+            candidate[slot] = v;
+            candidatePlate[slot] = plateId;
+            candidateParts[slot] = stamp;
+            basis[slot] = kind;
+            candidateAt[slot] = now;
+            due = now + 350;
+            return false;
+        }
+        if (now - candidateAt[slot] < 350) {
+            due = candidateAt[slot] + 350;
+            return false;
+        }
+        return true;
+    }
+    void diagnostic(int slot, uint64_t now, const char* reason) {
+        if (now < reportAt[slot]) return;
+        reportAt[slot] = now + 15000;
+        log("stationnement ignoré emplacement=" + std::to_string(slot + 1) + " cause=" + reason);
     }
 };

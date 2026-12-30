@@ -100,6 +100,48 @@ inline void storedVehicleTest(const fs::path& dir) {
         fs::remove(disk.path.wstring() + L".bak");
         fs::remove(dir / ("coffre-" + number + ".txt"));
     }
+    for (int inventory : {0, -1}) {
+        constexpr int slot = 7;
+        m = Mock{};
+        m.model = m.spawned = model;
+        m.airborne = false;
+        m.schafter = m.visible = true;
+        m.spawns = 1;
+        m.inventory = inventory;
+        m.installed = 2;
+        assert(store.update(slot, sedan));
+        const auto file = dir / "coffre-8.glc";
+        std::ofstream(file, std::ios::binary) << pack(slot, model, {});
+        Copies copies;
+        copies.trunks = {trunktest::resolve, trunktest::lock};
+        copies.persist = true;
+        copies.reports = dir;
+        copies.record(slot, car, sedan);
+        const auto id = copies.id(slot);
+        assert(id && copies.inspect(slot, id) == 0 && copies.emptyTrunk(slot));
+        if (inventory == 0) {
+            // Un sac ajouté pendant la confirmation doit interrompre le rangement.
+            m.inventory = int(0xa20002c7u);
+            m.items = 1;
+            copies.recall(slot, id, store);
+            assert(m.visible && copies.id(slot) == id && !copies.emptyTrunk(slot));
+            assert(strstr(m.message, t(T::CargoChanged)) && !m.deleteCalls);
+            m.inventory = -1;
+            assert(!copies.inspect(slot, id) && !copies.emptyTrunk(slot));
+        } else {
+            copies.recall(slot, id, store);
+            assert(copies.emptyHold(slot) && !m.visible && !m.deleteCalls);
+            assert(!strstr(m.message, t(T::Session)));
+            m.deleted = true;
+            m.message[0] = 0;
+            copies.tick(GetTickCount64() + 5000, store);
+            assert(!m.message[0] && !copies.storedId(slot) && !copies.id(slot));
+        }
+        fs::remove(file);
+        fs::remove(file.wstring() + L".bak");
+        fs::remove(dir / "coffre-8.txt");
+    }
+    puts("OK  Inventaire non créé et fichier vide, rangement sans fausse alerte, contrôle du sac ajouté.");
     fs::remove(dir / "vehicules.gl");
     fs::remove(dir / "vehicules.gl.bak");
     fs::remove(dir);

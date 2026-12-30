@@ -317,11 +317,13 @@ void frame(DWORD key = 0) {
     if (key) m.keyboard(key, 1, 0, FALSE, FALSE, FALSE, FALSE);
     SwitchToFiber(fiber);
 }
-void start(const fs::path& asi, bool phone = true, uint32_t version = build, uint32_t hook = 0x000D00) {
+void start(const fs::path& asi, bool phone = true, uint32_t version = build, uint32_t hook = 0x000D00,
+           bool noDirectStorage = false) {
     m = Mock{};
     m.host = host;
     m.version = version;
     m.hook = hook;
+    m.noDirectStorage = noDirectStorage;
     m.allowPhone = phone;
     plugin = LoadLibraryW(asi.c_str());
     if (!plugin) printf("LoadLibrary erreur %lu\n", GetLastError());
@@ -440,6 +442,47 @@ void confirmRecall() {
     assert(strstr(m.screen, "Retirer le véhicule") && strstr(m.screen, "contenu du coffre"));
     frame(VK_DOWN);
     frame(VK_RETURN);
+}
+void parkedListTest(const fs::path& dir) {
+    const auto asi = dir / "GarageLibre.asi", data = dir / "GarageLibre";
+    fs::create_directory(dir);
+    fs::copy_file(".build/sim/GarageLibre.asi", asi);
+    Store fleet;
+    fleet.open(data);
+    auto car = continuity::record;
+    for (uint32_t i = 0; i < 199; ++i) car.parts.push_back(0x1000u + i);
+    assert(fleet.update(0, car));
+    start(asi, true, build, 0x002100);
+    m.parkedAtHome = m.visible = m.official = true;
+    m.model = m.spawned = car.model;
+    m.spawns = 1;
+    m.installed = 2;
+    m.extraParts = 200;
+    m.stockExtra = 0xA55A;
+    m.pos = {14,20,31};
+    m.airborne = false;
+    Sleep(1150);
+    frame();
+    Sleep(400);
+    frame();
+    assert(m.parkingScans >= 2 && !m.inCar && !m.playerInCopy);
+    frame(VK_END);
+    assert(strstr(m.screen, "01\nSchafter S\nSorti\n02\n"));
+    frame(VK_RETURN);
+    assert(strstr(m.screen, "Le jeu protège encore") && !strstr(m.screen, "Utilise son garage"));
+    frame(VK_RETURN);
+    assert(!m.requested && m.spawns == 1 && !m.moves && !m.deleteCalls && !m.inventoryReads);
+    assert(!fs::exists(data / "parking.glp"));
+    m.official = false;
+    frame(VK_BACK);
+    frame(VK_RETURN);
+    assert(strstr(m.screen, "Ranger le véhicule") && fs::exists(data / "parking.glp"));
+    stop();
+    for (auto file : {"vehicules.gl", "parking.glp", "options.ini"}) fs::remove(data / file);
+    fs::remove(data);
+    fs::remove(asi);
+    fs::remove(dir);
+    puts("OK  ASI et téléphone, Schafter S déjà sortie à pied, protection, livraison bloquée puis rangement proposé.");
 }
 void bagListTest(const fs::path& dir) {
     using namespace gl::trunk;
@@ -816,7 +859,51 @@ void integration(const fs::path& dir) {
     Sleep(85);
     frame();
     assert(!m.caption && m.locked && strstr(m.screen, "Page 1 / 10"));
+    assert(m.tileSwap && !m.tileDraws);
     stop();
+
+    // Native : l'ajout de la texture échoue, mais l'écran accepte notre couche.
+    start(asi, true, build, 0x002100, true);
+    assert(!m.tileSwap && !m.tileDraws && !m.caption);
+    m.phoneOpen = true;
+    poll(focus, 0xA4FEB6F7);
+    frame();
+    assert(m.caption && !m.named && m.tileX == 308 && m.tileY == 735 && m.tileDraws == 1);
+    frame();
+    assert(m.tileDraws == 1); // pas de redessin par image
+    poll(focus, m.tile);
+    frame();
+    Sleep(160);
+    frame();
+    assert(m.caption && m.named && m.tileX == 308 && m.tileDraws == 2 && m.layers == 1);
+    poll(select, launch);
+    frame();
+    assert(m.locked && m.caption && !m.named && m.tileX == 308);
+    frame(VK_GAMEPAD_B);
+    poll(focus, 1);
+    frame();
+    assert(!m.locked && m.caption);
+    poll(select, launch);
+    frame();
+    assert(!m.caption);
+    poll(focus, 0x0000FEFE);
+    frame();
+    assert(!m.caption); // écran interne d'une autre application
+    m.stockApps = 10;
+    ++m.shown;
+    poll(focus, 1);
+    frame();
+    assert(m.caption && m.tileX == 308 && m.tileY == 618);
+    poll(select, phone::exitScreen);
+    frame();
+    assert(!m.caption);
+    m.stockApps = 16;
+    ++m.shown;
+    poll(focus, m.tile);
+    frame();
+    assert(!m.caption); // pas de position inventée sur une grille non reconnue
+    stop();
+    puts("OK  Icône Native sans DirectStorage, grille 10/14, légende partagée, autres applications et Legacy.");
 
     start(asi);
     poll(focus, m.tile);
@@ -1144,6 +1231,7 @@ void integration(const fs::path& dir) {
     assert(m.releases == 1);
     features(dir / "features");
     bagListTest(dir / "bag-list");
+    parkedListTest(dir / "parked-list");
     assert(ConvertFiberToThread());
     puts("OK  Remplacement confirmé, pièces manquantes, déchargement pendant un appel.");
 }

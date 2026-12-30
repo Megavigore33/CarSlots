@@ -33,7 +33,7 @@ class Menu {
     int slot = 0, choice = 0, confirm = 0;
     uint32_t selectedId = 0;
     uint32_t selectedStored = 0;
-    bool selectedOfficial = false, selectedTemporary = false;
+    bool selectedOfficial = false, selectedTemporary = false, selectedParked = false;
     int actionCount() const {
         return selectedStored && delivery.copies.storedId(slot) && !delivery.copies.emptyHold(slot) ? 1 : 3;
     }
@@ -184,6 +184,7 @@ class Menu {
                 delivery.copies.scanParking(GetTickCount64(), store, true);
                 selectedId = delivery.copies.refresh(slot);
                 selectedStored = delivery.copies.storedId(slot);
+                selectedParked = delivery.copies.parking.observed[slot];
                 refreshProtection(true);
                 page = Page::actions;
                 choice = 0;
@@ -201,6 +202,8 @@ class Menu {
             }
             if (choice == 0 && !selectedId) {
                 delivery.copies.scanParking(GetTickCount64(), store, true);
+                if (delivery.copies.parking.observed[slot]) return tell(t(T::Parked));
+                if (selectedParked) { page = Page::list; return; }
                 if (delivery.copies.id(slot) || delivery.copies.parking.candidate[slot].valid()) {
                     page = Page::list;
                     return tell(t(T::Already));
@@ -333,7 +336,7 @@ class Menu {
             auto text = active ? ink : white;
             if (list) {
                 const auto& entry = store[start + i];
-                const bool out = delivery.copies.id(start + i) != 0;
+                const bool out = delivery.copies.out(start + i);
                 label(number(start + i + 1), left, y + 0.008f, 0.018f, active ? ink : muted);
                 auto name = entry.model ? names.get(entry.model) : std::string(t(T::Free));
                 if (bagCounts[i]) name += " - " + bagsInTrunk(bagCounts[i]);
@@ -344,7 +347,7 @@ class Menu {
                 if (out) label(t(T::Out), right, y + 0.008f, 0.017f, active ? ink : mint, 2, 0.075f);
             } else {
                 const std::string action[] = {
-                    selectedOfficial ? t(T::Protected)
+                    selectedParked ? t(T::Out) : selectedOfficial ? t(T::Protected)
                         : selectedId ? fmt(T::Recall, "#" + std::to_string(selectedId)) : t(T::Call),
                     t(T::Replace), t(T::Clear)};
                 label(actions ? action[i] : !i ? t(T::Cancel) : choice == 0 ? t(T::YesRecall)
@@ -353,12 +356,12 @@ class Menu {
             }
         }
         drawRect(left, foot, w - 0.032f, 0.0015f, 0x476166FF);
-        if (page == Page::confirm && !choice) {
+        if (page == Page::confirm && !choice && !delivery.copies.emptyTrunk(slot)) {
             label(t(delivery.copies.savedCargo(slot) ? T::CargoSaved
                     : delivery.copies.keepForSession(slot) ? T::Session : selectedTemporary ? T::TempHold : T::Trunk),
                   left, foot + 0.013f, 0.019f, 0xFFD19CFF, 0, w - 0.032f);
-        } else if (actions && !choice && selectedOfficial) {
-            label(t(T::Official), left, foot + 0.013f, 0.019f, 0xFFD19CFF);
+        } else if (actions && !choice && (selectedOfficial || selectedParked)) {
+            label(t(selectedParked ? T::Parked : T::Official), left, foot + 0.013f, 0.019f, 0xFFD19CFF, 0, w - 0.032f);
         } else {
             const char* hint = list ? (car.model ? t(T::Actions) : t(T::Save))
                                     : actions && !choice ? (selectedId ? t(T::EmptyPark) : t(T::OnFoot)) : t(T::Accept);
@@ -391,7 +394,7 @@ public:
         if (tile) home.caption.init();
         shops.init();
         icon.init(mods, instance);
-        log("Car Slots v1.0.2 langue=" + std::string(locales[language]) + " téléphone=" + std::string(tile ? "actif" : "indisponible")
+        log("Car Slots v1.0.5 langue=" + std::string(locales[language]) + " téléphone=" + std::string(tile ? "actif" : "indisponible")
             + " catalogue intégré=" + std::to_string(modelCount)
             + " emplacements=" + std::to_string(store.used()) + "/" + std::to_string(capacity));
         if (!store.canWrite()) tell(store.recovered ? t(T::Recovered)
@@ -412,7 +415,7 @@ public:
         icon.tick(now);
         const bool returning = delivery.copies.pending();
         const auto source = home.tick(now, page == Page::hidden && now >= ignoreUntil && !returning && !delivery.busy(),
-            key == Key::ok, key != Key::none && key != Key::ok);
+            key == Key::ok, key != Key::none && key != Key::ok, icon.screenLogo());
         const bool launch = source != phone::Launch::none;
         const bool freeInput = page == Page::hidden && key == Key::none && !launch;
         if (shops.tick(now, delivery.copies, store, settings.removeSold, freeInput)) {
@@ -435,7 +438,8 @@ public:
             }
             return;
         }
-        delivery.copies.scanParking(now, store);
+        delivery.copies.scanParking(now, store, page == Page::hidden && (key == Key::toggle || launch),
+                                    page == Page::list);
         delivery.copies.workshop.tick(now, store);
         if (page == Page::hidden) {
             if (key == Key::toggle || launch) {
@@ -463,6 +467,8 @@ public:
             handle(key);
         }
         if (page != Page::hidden) {
+            if (page == Page::actions && !selectedId &&
+                (delivery.copies.id(slot) || selectedParked != delivery.copies.parking.observed[slot])) page = Page::list;
             if (page == Page::actions && selectedId && now >= refreshAt) {
                 if (delivery.copies.refresh(slot) != selectedId) page = Page::list;
                 else refreshProtection();

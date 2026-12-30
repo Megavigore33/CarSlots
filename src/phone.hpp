@@ -52,8 +52,9 @@ struct Icon {
         if (!install || !remove || !data || swapId) return;
         swapId = install("ttdb_ui.ttpf", 0x19018000ull, 11708, 16384, data);
         logLine(swapId ? "[GarageLibre] icône Car Slots intégrée active"
-                       : "[GarageLibre] remplacement de l’icône indisponible");
+                       : "[GarageLibre] remplacement de texture indisponible, essai sur l’écran du téléphone");
     }
+    int screenLogo() const { return !attempts && !key && !swapId ? logo : -1; }
     void init(const fs::path& mods, HMODULE instance) {
         plugin = instance;
         std::error_code ec;
@@ -106,6 +107,7 @@ struct Icon {
 // ordre, y compris une sortie suivie d'un retour sur la même icône.
 struct Events {
     bool ours = false, fresh = false, left = false, chosen = false, other = false;
+    uint32_t item = 0;
 };
 inline Events events;
 inline std::mutex eventLock;
@@ -127,14 +129,63 @@ inline void observe(uint64_t, const uint64_t* args, int count, const uint64_t* r
     std::lock_guard lock(eventLock);
     if (kind == focus && value == tile) {
         events.ours = events.fresh = true;
+        events.item = tile;
     } else if (kind == focus || value == exitScreen) { // TEMP_EXIT_SCREEN, fermeture ou retour
         events = {};
         events.left = true;
+        if (kind == focus) events.item = value;
     } else if (events.ours) {
         if (value == launch) events.chosen = true;
         else events.other = true;
+    } else {
+        events.item = 0;
+        events.left = true;
     }
 }
+
+// Sans DirectStorage, la texture du jeu reste intacte. Sur la grille standard,
+// ViceHook ajoute notre tuile après les applications du jeu, dont Réglages
+// est la dernière. Ne rien superposer sur une page interne ou inconnue.
+struct Grid {
+    using Read = int (*)(uint32_t*, int);
+    Read read = nullptr;
+    std::array<uint32_t, 16> apps{};
+    uint32_t focused = 0;
+    int count = 0;
+    bool started = false;
+    uint64_t retryAt = 0;
+
+    void update(uint64_t now, int shown, bool rebuilt, const Events& e) {
+        if (!started) {
+            started = true;
+            auto module = GetModuleHandleW(L"ViceHook.dll");
+            if (module) read = std::bit_cast<Read>(GetProcAddress(module, "phoneHomeApps"));
+            // Démarrer la lecture avant même la première ouverture.
+            if (!read || read(nullptr, 0) < 0) {
+                read = nullptr;
+                logLine("[GarageLibre] grille du téléphone indisponible pour l’icône");
+            }
+        }
+        if (!read) return;
+        if (rebuilt) { count = 0; focused = 0; retryAt = 0; }
+        if (e.fresh || e.left) focused = e.item;
+        if (e.other || shown <= 0) focused = 0;
+        if (!focused || count || now < retryAt) return;
+        retryAt = now + 250;
+        const int n = read(apps.data(), int(apps.size()));
+        if (n > 0 && n < int(apps.size()) && apps[n - 1] == 0xA4FEB6F7u) {
+            count = n;
+            logLine(("[GarageLibre] grille du téléphone, icône Car Slots en position " + std::to_string(n + 1)).c_str());
+        } else if (n < 0 || n >= int(apps.size())) {
+            retryAt = UINT64_MAX;
+            logLine("[GarageLibre] grille du téléphone non prise en charge, icône par défaut");
+        }
+    }
+    bool home() const {
+        return count && focused && (focused == tile ||
+            std::find(apps.begin(), apps.begin() + count, focused) != apps.begin() + count);
+    }
+};
 
 // ViceHook 0.24+ peut peindre le nom à l'emplacement des légendes du jeu.
 // La couche est facultative et ne doit jamais conditionner l'ouverture.
@@ -144,8 +195,8 @@ struct Caption {
     int (*begin)(int) = nullptr;
     void (*end)() = nullptr;
     void (*release)(int) = nullptr;
-    int layer = 0;
-    bool visible = false;
+    int layer = 0, drawnSlot = -1;
+    bool visible = false, named = false, reported = false;
 
     void init() {
         auto module = GetModuleHandleW(L"ViceHook.dll");
@@ -157,27 +208,45 @@ struct Caption {
         release = std::bit_cast<decltype(release)>(GetProcAddress(module, "layerFree"));
         if (open) open(); // Commence l'observation avant la première ouverture.
     }
-    bool display(bool wanted) {
-        if (visible == wanted) return visible;
-        if (!wanted) {
-            show(0);
+    bool display(bool wanted, int logo = -1, int slot = -1) {
+        if (!wanted && slot < 0) {
+            if (visible) show(0);
             visible = false;
             return false;
         }
         if (!show || !begin || !end || !release) return false;
-        if (!layer) {
-            layer = begin(0);
-            if (layer <= 0) { layer = 0; return false; }
-            constexpr uint32_t background = 0x112124ED;
-            drawRect(0.35f, 0.85f, 0.30f, 0.055f, background);
-            for (float edge : {0.33f, 0.65f})
-                drawRect(edge, 0.861f, 0.02f, 0.033f, background);
-            drawText("Car Slots", 0.5f, 0.864f, 0.025f, 0xFFFFFFFF, 1);
+        // Une seule couche par écran. La réenregistrer uniquement si la tuile
+        // ou la légende change, y compris en passant sur une autre application.
+        if (!layer || drawnSlot != slot || named != wanted) {
+            const int recording = begin(layer);
+            if (recording <= 0) return display(false);
+            layer = recording;
+            if (slot >= 0) {
+                // Centres relevés sur l'écran 512 × 1024 du jeu, quatre colonnes.
+                const float x = 100.f + 104.f * float(slot % 4);
+                const float y = 384.f + 117.f * float(slot / 4);
+                drawImage(logo, (x - 39.f) / 512.f, (y - 39.f) / 1024.f, 78.f / 512.f, 78.f / 1024.f, 1.f);
+            }
+            if (wanted) {
+                constexpr uint32_t background = 0x112124ED;
+                drawRect(0.35f, 0.85f, 0.30f, 0.055f, background);
+                for (float edge : {0.33f, 0.65f})
+                    drawRect(edge, 0.861f, 0.02f, 0.033f, background);
+                drawText("Car Slots", 0.5f, 0.864f, 0.025f, 0xFFFFFFFF, 1);
+            }
             end();
+            named = wanted;
+            drawnSlot = slot;
         }
-        visible = show(layer) != FALSE;
-        if (!visible) show = nullptr; // Repli sur le bandeau classique.
-        return visible;
+        if (!visible) {
+            visible = show(layer) != FALSE;
+            if (!visible) show = nullptr;
+        }
+        if (visible && slot >= 0 && !reported) {
+            reported = true;
+            logLine("[GarageLibre] icône sur écran du téléphone active");
+        }
+        return visible && named;
     }
     void shutdown() {
         display(false);
@@ -189,14 +258,16 @@ struct Caption {
 enum class Launch { none, event, button };
 struct Home {
     Caption caption;
+    Grid grid;
     int lastShown = 0;
     uint64_t since = 0, pressedAt = 0;
     bool sawScreen = false, sawPhone = false, hint = false;
 
-    Launch tick(uint64_t now, bool ready, bool accept, bool cancel) {
+    Launch tick(uint64_t now, bool ready, bool accept, bool cancel, int logo = -1) {
         if (!enabled) return Launch::none;
         const int shown = phoneAppShown(tile); // Compteur de grilles, pas un test de visibilité.
         const auto e = takeEvents();
+        if (logo >= 0) grid.update(now, shown, shown != lastShown, e);
         if (shown != lastShown) {
             if (!lastShown && shown > 0) logLine("[GarageLibre] icône affichée pour la première fois");
             lastShown = shown;
@@ -208,7 +279,8 @@ struct Home {
             sawScreen = sawPhone = false;
             logLine(("[GarageLibre] focus Car Slots, accueil=" + std::to_string(shown)).c_str());
         }
-        const bool screen = since && caption.open && caption.open();
+        const bool drawIcon = logo >= 0 && grid.home();
+        const bool screen = (since || drawIcon) && caption.open && caption.open();
         if (screen) sawScreen = true;
         const bool active = since && (screen || (!sawScreen &&
             PED::IS_PED_RUNNING_MOBILE_PHONE_TASK(PLAYER::PLAYER_PED_ID(), FALSE)));
@@ -234,7 +306,7 @@ struct Home {
         }
         if (result != Launch::none) pressedAt = 0;
         const bool stable = ready && !cancel && active && since && now - since >= 140 && result == Launch::none;
-        const bool named = caption.display(stable && screen);
+        const bool named = caption.display(stable && screen, logo, screen && drawIcon ? grid.count : -1);
         hint = stable && !named;
         return result;
     }

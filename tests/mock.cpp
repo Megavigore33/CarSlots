@@ -17,6 +17,18 @@ void entity(uint64_t a) {
 }
 }
 VH_API Mock* mockState() { return &m; }
+VH_API int worldGetAll(int kind, Entity* out, int cap) {
+    assert(kind == 1 && cap > 0);
+    ++m.parkingScans;
+    if (!m.parkedAtHome) return 0;
+    out[0] = {copy, copy + uint64_t(m.spawns)};
+    return 1;
+}
+VH_API BOOL vehiclePlateGet(Vehicle, char* out, int cap) {
+    if (!m.parkedAtHome) return FALSE;
+    strcpy_s(out, cap, "FR3  8ZI");
+    return TRUE;
+}
 VH_API void scriptRegister(HMODULE, void (*fn)()) { m.run = fn; }
 VH_API void scriptUnregister(HMODULE) { m.run = nullptr; }
 VH_API void unloadHandlerRegister(HMODULE, void (*fn)()) { m.unload = fn; }
@@ -65,11 +77,19 @@ VH_API int createTextureFromPixels(const uint32_t* data, int w, int h) {
 VH_API int textureSwapAdd(const char* file, uint64_t offset, uint32_t stored, uint32_t size, const void* data) {
     assert(!strcmp(file, "ttdb_ui.ttpf") && offset == 419528704 && stored == 11708 && size == 16384 && data);
     assert(!m.tileSwap && !m.swapped);
+    if (m.noDirectStorage) return 0;
     return m.tileSwap = 77;
 }
 VH_API int textureSwapReads(int swap) { assert(swap == m.tileSwap); return 1; }
 VH_API BOOL textureSwapRemove(int swap) { assert(swap == m.tileSwap); m.tileSwap = 0; return TRUE; }
 VH_API void drawImage(int texture, float x, float y, float w, float h, float opacity) {
+    if (m.recording) {
+        assert(texture == 235 && w == 78.f / 512 && h == 78.f / 1024 && opacity == 1);
+        m.tileX = (x + w / 2) * 512;
+        m.tileY = (y + h / 2) * 1024;
+        ++m.tileDraws;
+        return;
+    }
     if (texture == 235) { assert(x < 0.1f && y < 0.2f); ++m.logoDraws; return; }
     assert(texture >= 0 && x > 0.374f && y > 0 && w > 0 && h == 0 && opacity == 1);
     m.drawn = texture;
@@ -125,14 +145,21 @@ VH_API void uiPictureRestore(uint64_t key) {
 VH_API BOOL phoneAppRemove(uint32_t tile) { assert(m.tile == tile); m.tile = 0; return TRUE; }
 VH_API int phoneAppShown(uint32_t tile) { return m.tile == tile ? m.shown : -1; }
 VH_API BOOL phoneScreenOpen() { return m.phoneOpen; }
+VH_API int phoneHomeApps(uint32_t* ids, int cap) {
+    for (int i = 0; i < cap && i < m.stockApps; ++i)
+        ids[i] = i == m.stockApps - 1 ? 0xA4FEB6F7u : uint32_t(i + 1);
+    return m.stockApps;
+}
 VH_API int layerBegin(int layer) {
-    assert(layer == 0 && !m.recording && !m.layers);
+    assert(!m.recording && (m.layers ? layer == 73 : layer == 0));
     m.recording = true;
-    ++m.layers;
+    m.named = false;
+    m.tileX = m.tileY = -1;
+    if (!layer) ++m.layers;
     return 73;
 }
 VH_API void layerEnd() {
-    assert(m.recording && m.named);
+    assert(m.recording && (m.named || m.tileX >= 0));
     m.recording = false;
 }
 VH_API BOOL phoneScreenShow(int layer) {
@@ -164,6 +191,8 @@ VH_API int getVehicleParts(Vehicle car, uint32_t* out, int cap) {
     out[1] = m.reorder ? 0xFFFF4321 : 0x103;
     out[2] = m.modPart;
     int count = car.a == original ? 3 : 1 + m.installed;
+    assert(count + m.extraParts + 2 <= cap);
+    for (int i = 0; i < m.extraParts; ++i) out[count++] = 0x1000u + uint32_t(i);
     if (m.stockExtra) out[count++] = m.stockExtra;
     uint32_t part = car.a == original ? m.originalTracker : m.tracker;
     if (part) out[count++] = part;

@@ -26,7 +26,7 @@ enum class T {
     Delivered, ReadError, NoReplace, WriteError, Saved, ClearError, Cleared,
     Recovered, DataError, NoPhone, Version, Path, Disabled, BankLow, BankCheck,
     Official, RemoveSold, SaleHint, SaleWarn, Sold, Session, OneBag, ManyBags, TempHold, CargoChanged, Protected,
-    CargoSaved, CargoReady, CargoWait, CargoError, CargoRisk, Count
+    CargoSaved, CargoReady, CargoWait, CargoError, CargoRisk, Parked, Count
 };
 inline constexpr const char* translations[][languageCount] = {
     { // Options
@@ -1693,6 +1693,21 @@ inline constexpr const char* translations[][languageCount] = {
         "スロット {} — トランクの中身が失われる可能性があります。",
         "Espacio {} — Podrías perder el contenido de la cajuela.",
         "车位 {} — 后备厢内的物品可能会丢失。"
+    },
+    { // Parked
+        "Parked. The game still controls this vehicle.",
+        "Stationné. Le jeu protège encore ce véhicule.",
+        "Geparkt. Das Spiel schützt dieses Fahrzeug noch.",
+        "Parcheggiato. Il gioco protegge ancora il veicolo.",
+        "Aparcado. El juego aún protege este vehículo.",
+        "Estacionado. O jogo ainda protege este veículo.",
+        "Zaparkowany. Gra nadal chroni ten pojazd.",
+        "Припарковано. Машина ещё под защитой игры.",
+        "주차됨. 게임에서 아직 이 차량을 보호하고 있습니다.",
+        "已停放。遊戲仍在保護這輛車。",
+        "駐車中。まだゲーム側で保護されています。",
+        "Estacionado. El juego aún protege este vehículo.",
+        "已停放。游戏仍在保护这辆车。"
     },
 };
 static_assert(sizeof(translations) / sizeof(*translations) == unsigned(T::Count));

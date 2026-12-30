@@ -87,6 +87,222 @@ inline void parkingTest(const fs::path& dir) {
     after.tick(GetTickCount64(),store);
     Parking old;
     assert(old.load(dir,store) && !old.spots[0].model);
+    // Schafter S de la fiche 1 : 202 pièces dans la fiche, une de série en
+    // plus sur l'exemplaire livré. Nouveau handle au chargement de la partie.
+    setup();
+    m.extraParts = 199;
+    m.stockExtra = 0xA55A;
+    Car saved = record;
+    for (uint32_t i = 0; i < 199; ++i) saved.parts.push_back(0x1000u + i);
+    assert(saved.parts.size() == 202 && store.update(0, saved) && store.update(1, {}));
+    m.pos = {10,20,31};
+    {
+        Copies original;
+        start(original);
+        original.record(0, car, saved);
+        assert(original.parking.spots[0].parts && original.parking.spots[0].number);
+    }
+    m.spawns = 2;
+    auto restored = [&](bool expected) {
+        Copies loaded;
+        start(loaded);
+        loaded.persist = true;
+        loaded.reports = dir;
+        loaded.scanParking(5000, store, true);
+        assert(!loaded.id(0));
+        loaded.scanParking(5050, store, true);
+        assert(!loaded.id(0));
+        loaded.scanParking(5500, store);
+        assert(bool(loaded.id(0)) == expected);
+        if (expected) assert(loaded.activeSlot(parked) == 0);
+        assert(!m.deleteCalls && !m.moves && !m.trackerRemovals && !m.frozen);
+    };
+    m.reorder = true;
+    plate = "BOB  RU";
+    restored(true);
+    m.stockExtra = 0;
+    restored(true); // la pièce d'usine n'a pas été recréée
+    m.modPart = 0x106;
+    restored(false);
+    m.modPart = saved.parts[2];
+    m.stockExtra = 0xA55A;
+    plate = "ZZ9  87P";
+    restored(true);
+    m.pos.x += 3;
+    restored(false);
+    m.pos.x -= 3;
+    m.official = true;
+    restored(false);
+    m.official = false;
+    m.driver = true;
+    restored(false);
+    m.driver = false;
+    assert(store.update(1, saved));
+    restored(false);
+    assert(store.update(1, {}));
+    plate = "XB2  13L";
+    m.pos.x += 25;
+    restored(true);
+    m.modPart = 0x106;
+    restored(false);
+    m.modPart = saved.parts[2];
+    m.pos.x -= 25;
+    {
+        Copies two;
+        start(two);
+        two.parking.list = [](int, Entity* out, int) {
+            out[0] = {92,94};
+            out[1] = {90,91};
+            return 2;
+        };
+        two.scanParking(6000, store, true);
+        two.scanParking(6600, store, true);
+        assert(!two.id(0) && !two.parking.candidate[0].valid());
+    }
+    puts("OK  Schafter S, 202/203 pièces, plaque manquante ou régénérée, dernière position et doublons.");
+    // Nouvelle livraison rangée, puis chargement d'une partie plus ancienne.
+    // Aucune plaque ou position exploitable sur disque pour cette fiche.
+    {
+        Copies reset;
+        start(reset);
+        reset.parking.clear(0);
+        reset.parking.flush();
+    }
+    plate = "FR3  8ZI";
+    m.extraParts = 200;
+    m.pos.x += 4;
+    {
+        Copies background;
+        start(background);
+        m.visible = false;
+        background.scanParking(1000, store);
+        background.scanParking(2500, store);
+        assert(!background.id(0) && !background.parking.candidate[0].valid());
+        m.visible = true;
+        background.scanParking(4000, store);
+        assert(background.parking.candidate[0].valid());
+        m.stockExtra = 0xA55B;
+        background.scanParking(4500, store);
+        assert(!background.id(0)); // l'empreinte change entre les observations
+        m.stockExtra = 0xA55A;
+    }
+    // Chargement à pied, téléphone fermé, sans repère. Le jeu protège
+    // d'abord la Schafter. N'autoriser ni livraison ni intervention sur le coffre.
+    {
+        Delivery delivery;
+        auto& seen = delivery.copies;
+        start(seen);
+        seen.persist = true;
+        seen.reports = dir;
+        m.official = true;
+        seen.scanParking(1000, store);
+        assert(!seen.out(0));
+        seen.scanParking(1400, store);
+        assert(seen.out(0) && !seen.id(0) && !seen.assignment[0] && seen.activeSlot(parked) < 0);
+        assert(!delivery.request(0, saved) && !delivery.busy());
+        assert(!seen.parking.spots[0].model && !m.inventoryReads && !m.inventoryRequests);
+        m.faded = true;
+        seen.scanParking(3000, store);
+        assert(!seen.out(0));
+        m.faded = false;
+        ++m.spawns;
+        seen.scanParking(10000, store);
+        assert(!seen.out(0));
+        seen.scanParking(10500, store);
+        assert(seen.out(0) && !seen.id(0));
+        m.visible = false;
+        seen.scanParking(12000, store);
+        assert(!seen.out(0));
+        m.visible = true;
+        --m.spawns;
+        m.official = false;
+        assert(!m.moves && !m.deleteCalls && !m.trackerRemovals && !m.frozen);
+    }
+    m.modPart = 0x106;
+    restored(false);
+    m.modPart = saved.parts[2];
+    m.pos.z += 4;
+    restored(false);
+    m.pos.z -= 4;
+    m.pos.x += 16;
+    restored(false);
+    m.pos.x -= 16;
+    m.official = true;
+    restored(false);
+    m.official = false;
+    m.rider = true;
+    restored(false);
+    m.rider = false;
+    assert(store.update(1, saved));
+    restored(false);
+    assert(store.update(1, {}));
+    {
+        Copies pair;
+        start(pair);
+        pair.parking.list = [](int, Entity* out, int) {
+            out[0] = {92,94};
+            out[1] = {90,91};
+            return 2;
+        };
+        pair.scanParking(6000, store, true);
+        pair.scanParking(6600, store, true);
+        assert(!pair.id(0) && !pair.parking.candidate[0].valid());
+    }
+    {
+        trunk::Archive file;
+        assert(file.open(dir, 0, saved.model));
+        assert(file.store({{trunk::places[1], trunk::Bag{0x8c703474, {{0xe60d02f5, 4}}}}}));
+        restored(false);
+        assert(file.unchanged());
+        assert(file.store({}));
+        restored(true);
+        assert(file.unchanged());
+        fs::remove(file.path);
+        fs::remove(file.path.wstring() + L".bak");
+    }
+    {
+        Copies stale;
+        start(stale);
+        assert(stale.parking.spots[0].model == saved.model && stale.parking.spots[0].nearSpot(m.pos, .5f, .5f));
+        stale.parking.spots[0].x += 6000;
+        stale.parking.dirty = true;
+        stale.parking.flush();
+        plate = "BOB  RU";
+        restored(true);
+        Parking rebuilt;
+        assert(rebuilt.load(dir, store) && !rebuilt.spots[0].number && rebuilt.spots[0].parts);
+    }
+    {
+        Copies home;
+        start(home);
+        m.personalIcon = true;
+        home.scanParking(1000, store);
+        home.scanParking(1500, store);
+        assert(home.out(0) && !home.id(0) && home.parking.observed[0]);
+        m.personalIcon = false;
+        home.scanParking(3000, store);
+        assert(home.out(0) && home.id(0) && home.activeSlot(parked) == 0);
+        assert(!home.parking.observed[0] && !m.playerInCopy && !m.moves && !m.deleteCalls);
+    }
+    {
+        Copies home;
+        start(home);
+        m.official = true;
+        home.scanParking(1000, store);
+        home.scanParking(1500, store);
+        assert(home.out(0) && !home.id(0));
+        m.official = false;
+        m.playerInCopy = true;
+        m.speed = 9.f;
+        m.pos.x += 22.f;
+        home.scanParking(3000, store);
+        assert(home.id(0) && home.activeSlot(parked) == 0);
+        m.playerInCopy = false;
+        m.speed = 0.f;
+        m.pos.x -= 22.f;
+    }
+    puts("OK  Stationnement protégé détecté à pied au chargement, sans doublon, reprise à pied ou au volant.");
+    puts("OK  Schafter S, 202/204 pièces, repère effacé ou obsolète, distance, siège, coffre et réassociation.");
     std::ofstream(dir / "parking.glp") << "truncated";
     assert(!old.load(dir, store));
     fs::remove(dir / "parking.glp");

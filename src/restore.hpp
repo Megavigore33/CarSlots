@@ -62,6 +62,10 @@ public:
     bool restoring() const { return mode == Mode::restore; }
     bool stopped() const { return mode == Mode::stopped; }
     bool pending() const { return restoring() && deadline != 0; }
+    bool emptyArchive() const {
+        return mode == Mode::observe && file.ok && file.saved.empty()
+            && (!candidate || candidate->empty()) && file.unchanged();
+    }
     // Le menu utilise la copie en mémoire. Relire le fichier à la disparition
     // de l'exemplaire pour détecter aussi une suppression ou un remplacement.
     bool covers(int slot, uint64_t model, const Manifest& cargo, bool verifyDisk) const {

@@ -376,6 +376,7 @@ class Copies {
         bool enabled = false;
         bool stowed = false, warned = false;
         bool emptyHold = false;
+        bool noInventory = false, loadSeen = false;
         uint64_t verifyAt = 0;
         Vector3 stowedAt{};
         uint64_t fastUntil = 0, retryWindow = 0;
@@ -389,13 +390,15 @@ class Copies {
     uint64_t until = 0;
     std::vector<uint32_t> parts;
     static std::string tag(const Link& link) { return "#" + std::to_string(link.id); }
-    static void reportRegistration(int slot, const Link& link, const trunk::Registration& state) {
-        log("statut " + tag(link) + " emplacement=" + std::to_string(slot + 1)
-            + " référence=" + hex(link.entity.a) + "/" + hex(link.entity.b)
-            + " marqueur=" + std::to_string(state.marked) + " inventaire=" + hex(state.inventory)
+    static std::string registrationDetails(const trunk::Registration& state) {
+        return " marqueur=" + std::to_string(state.marked) + " inventaire=" + hex(state.inventory)
             + " objet=" + std::to_string(state.item) + " icône personnelle=" + hex(uint32_t(state.personal))
             + " temporaire=" + hex(uint32_t(state.temporary))
-            + (state.protectedCar() ? " protégé" : state.transient() ? " temporaire" : " libre"));
+            + (state.protectedCar() ? " protégé" : state.transient() ? " temporaire" : " libre");
+    }
+    static void reportRegistration(int slot, const Link& link, const trunk::Registration& state) {
+        log("statut " + tag(link) + " emplacement=" + std::to_string(slot + 1)
+            + " référence=" + hex(link.entity.a) + "/" + hex(link.entity.b) + registrationDetails(state));
     }
     // Tant que le jeu conserve le véhicule, l'inventaire reste sur son
     // propriétaire réel. Aucune copie de sac ni de transaction de vente.
@@ -404,6 +407,7 @@ class Copies {
         const auto v = link.entity;
         link.stowed = false;
         link.emptyHold = false;
+        link.noInventory = false;
         if (!v.valid() || !ENTITY::DOES_ENTITY_EXIST(v)
             || !ENTITY::IS_ENTITY_A_VEHICLE(v) || game::model(v) != link.model) return;
         ENTITY::SET_ENTITY_VISIBLE(v, TRUE);
@@ -526,6 +530,7 @@ class Copies {
         if (!link.sync->open(reports, slot, link.model, delivered, GetTickCount64())) return;
         if (!delivered) {
             auto cargo = trunk::Manifest::read(link.entity, nullptr, &writer);
+            if (cargo && cargo->count) link.loadSeen = true;
             if (cargo && cargo->readable()) link.sync->capture(*cargo, true);
         }
     }
@@ -575,12 +580,16 @@ public:
         if (!expected || refresh(slot) != expected) return 0;
         auto& link = links[slot];
         const char* reason = "non applicable";
-        auto current = trunk::Manifest::read(link.entity, &reason, &writer);
+        bool unallocated = false;
+        auto current = trunk::Manifest::read(link.entity, &reason, &writer, &unallocated);
+        link.noInventory = link.type == trunk::Kind::car && unallocated && !link.cargo && !link.loadSeen
+            && link.sync && link.sync->emptyArchive();
         if (!current) {
             log("coffre " + tag(link) + " inventaire non vérifié, contrôle=" + reason);
             return 0;
         }
         const auto count = current->count;
+        if (count || current->readable()) link.loadSeen = count != 0;
         if (link.sync && current->readable()) link.sync->capture(*current, true);
         const bool same = current == link.cargo;
         const bool written = !same && current->write(reports, slot, link.model, link.cargo);
@@ -606,7 +615,11 @@ public:
     }
     bool keepForSession(int slot) const {
         const auto& link = links.at(slot);
-        return link.cargo ? link.cargo->count != 0 : link.type == trunk::Kind::car;
+        return link.cargo ? link.cargo->count != 0 : link.type == trunk::Kind::car && !link.noInventory;
+    }
+    bool emptyTrunk(int slot) const {
+        const auto& link = links.at(slot);
+        return link.noInventory || (link.cargo && link.cargo->readable() && link.cargo->count == 0);
     }
     uint32_t storedId(int slot) const {
         const auto& link = links.at(slot);
@@ -631,8 +644,10 @@ public:
         const auto& link = links.at(slot);
         return link.watchUntil || link.stowed ? 0 : link.id;
     }
+    bool out(int slot) const { return id(slot) || parking.observed.at(slot); }
     bool pending() const { return returning >= 0; }
     void forget(int slot) {
+        parking.dismiss(slot);
         reveal(links.at(slot));
         workshop.forget(slot);
         links.at(slot) = {};
@@ -783,7 +798,15 @@ public:
         const auto v = link.entity;
         const auto p = PLAYER::PLAYER_PED_ID();
         if (link.sync && link.sync->pending()) return tell(t(T::CargoWait));
-        const auto observed = trunk::Manifest::read(v, nullptr, &writer);
+        bool unallocated = false;
+        const auto observed = trunk::Manifest::read(v, nullptr, &writer, &unallocated);
+        // L'absence de composant n'est pas une erreur de lecture. Exiger la
+        // même réponse à la sélection puis à la confirmation et vérifier le
+        // fichier. Garder malgré tout l'entité, sans supprimer son inventaire.
+        if (link.noInventory && (!unallocated || link.loadSeen || !link.sync || !link.sync->emptyArchive())) {
+            inspect(slot, expected);
+            return tell(t(T::CargoChanged));
+        }
         // Si le contenu a changé depuis la confirmation ou la première
         // tentative, ne jamais supprimer la voiture en arrière-plan.
         if ((link.cargo && observed != link.cargo) || ((retry || !link.cargo) && observed && observed->count)) {
@@ -802,7 +825,7 @@ public:
         // Un véhicule temporaire peut être recréé par le jeu après DELETE.
         // Garder le même exemplaire, y compris quand son coffre est vide.
         const bool cargo = keepForSession(slot);
-        if (cargo || temporary) {
+        if (cargo || temporary || link.noInventory) {
             if ((retry && cargo) || !keep(link)) {
                 if (!cargo) {
                     log("rangement temporaire refusé " + tag(link));
@@ -812,7 +835,8 @@ public:
                 return tell(t(T::CargoChanged));
             }
             link.emptyHold = !cargo;
-            log(std::string(temporary ? "rangement temporaire " : "rangement avec coffre ")
+            log(std::string(link.noInventory ? "rangement sans inventaire " :
+                temporary ? "rangement temporaire " : "rangement avec coffre ")
                 + tag(link) + " emplacement=" + std::to_string(slot + 1)
                 + " référence=" + hex(v.a) + "/" + hex(v.b));
             parking.clear(slot);
@@ -840,70 +864,184 @@ public:
             if (id(i) && links[i].entity == v && returning != i) return i;
         return -1;
     }
-    void scanParking(uint64_t now, const Store& store, bool force = false) {
+    void scanParking(uint64_t now, const Store& store, bool force = false, bool browsing = false) {
         if (!parking.list || (!force && now < parking.due) || pending() || !store.canWrite()) return;
         parking.due = now + 1100;
         const auto player = PLAYER::PLAYER_PED_ID();
-        if (!game::available(player)) { parking.candidate.fill({}); return; }
+        if (!game::available(player)) { parking.suspend(); return; }
         const auto origin = ENTITY::GET_ENTITY_COORDS(player, FALSE);
+        if (!game::sane(origin)) { parking.suspend(); return; }
+        const bool loading = parking.loading(now);
         bool search = false;
+        std::array<uint64_t, capacity> targets{};
+        std::array<bool, capacity> recover{};
         for (int i = 0; i < capacity; ++i) {
             if (!store[i].model || links[i].stowed || links[i].watchUntil) continue;
-            if (refresh(i)) parking.remember(i, links[i].entity, links[i].model);
-            else if (parking.spots[i].model == store[i].model
-                     && parking.spots[i].nearSpot(origin, 250.f, 120.f)) search = true;
+            if (refresh(i)) {
+                parking.remember(i, links[i].entity, links[i].model);
+                continue;
+            }
+            const auto& s = parking.spots[i];
+            const bool checking = parking.candidate[i].valid();
+            // Le rangement d'une autre livraison peut avoir effacé le repère
+            // d'une partie plus ancienne. Rechercher aussi au chargement.
+            recover[i] = (loading || force || browsing || (checking && parking.basis[i] == Parking::Match::nearby))
+                && store[i].parts.size() >= 64 && Parking::uniqueModel(i, store);
+            if (recover[i] || (s.model == store[i].model && (force || checking || s.nearSpot(origin, 250.f, 120.f)))) {
+                targets[i] = store[i].model;
+                search = true;
+            }
         }
         parking.flush();
-        if (!search || !parking.list) { parking.candidate.fill({}); return; }
+        if (!search || !parking.list) { parking.dismissAll(); return; }
         std::vector<Vehicle> vehicles(1024);
         const int count = parking.list(1, vehicles.data(), int(vehicles.size()));
-        if (count <= 0 || count >= int(vehicles.size())) { parking.candidate.fill({}); return; }
+        if (count <= 0 || count >= int(vehicles.size())) {
+            if (force) log("stationnement liste indisponible, véhicules=" + std::to_string(count));
+            parking.dismissAll();
+            return;
+        }
+        int examined = 0;
         std::array<Vehicle, capacity> found{};
         std::array<bool, capacity> ambiguous{};
+        std::array<uint64_t, capacity> plates{};
+        std::array<uint32_t, capacity> stamps{};
+        std::array<Parking::Match, capacity> matches{};
         for (int j = 0; j < count; ++j) {
             const auto v = vehicles[j];
             if (!v.valid() || !ENTITY::DOES_ENTITY_EXIST(v)) continue;
             const auto model = game::model(v);
-            if (!model || std::none_of(parking.spots.begin(), parking.spots.end(),
-                [model](const auto& s) { return s.model == model; })) continue;
-            if (linked(v) || !game::matches(v, model) || trunk::official(v)
+            if (!model || std::find(targets.begin(), targets.end(), model) == targets.end()) continue;
+            if (linked(v) || !game::matches(v, model)
                 || !ENTITY::IS_ENTITY_VISIBLE(v) || ENTITY::IS_ENTITY_ATTACHED(v)
-                || ENTITY::IS_ENTITY_IN_AIR(v) || !(std::abs(ENTITY::GET_ENTITY_SPEED(v)) < .5f)) continue;
+                || ENTITY::IS_ENTITY_IN_AIR(v)) continue;
             const auto driver = VEHICLE::GET_PED_IN_VEHICLE_SEAT(v, -1);
             if (driver.valid() && driver != player) continue;
+            const bool stopped = std::abs(ENTITY::GET_ENTITY_SPEED(v)) < .5f;
+            if (!stopped && driver != player) continue;
             const auto pos = ENTITY::GET_ENTITY_COORDS(v, FALSE);
             if (!game::sane(pos)) continue;
+            const auto distance = std::hypot(pos.x - origin.x, pos.y - origin.y);
+            const bool nearby = distance <= 60.f;
+            if (nearby) ++examined;
+            const auto state = trunk::registration(v);
+            const bool protectedCar = state.protectedCar();
+            const auto plate = parking.number(v);
             int owner = -1;
             for (int i = 0; i < capacity; ++i) {
                 const auto& s = parking.spots[i];
-                if (links[i].id || s.model != model || store[i].model != model || !s.nearSpot(pos, 14.f, 3.f)) continue;
-                const auto plate = parking.number(v);
-                std::vector<uint32_t> liveParts;
-                if (!s.number && !game::readParts(v, liveParts)) continue;
-                if (!parking.match(i, pos, plate, Parking::fingerprint(std::move(liveParts)))) continue;
+                if (targets[i] != model) continue;
+                const bool observed = parking.observed[i] && parking.candidate[i] == v;
+                if (!stopped && !observed) continue;
+                const bool anchored = s.model == model;
+                if (!nearby && !(anchored && s.nearSpot(pos, 14.f, 3.f))) continue;
+                if (protectedCar && force)
+                    log("stationnement sous contrôle du jeu emplacement=" + std::to_string(i + 1)
+                        + " distance=" + std::to_string(distance) + registrationDetails(state));
+                auto match = anchored ? parking.match(i, pos, plate, v, store) : Parking::Match::none;
+                // Si le joueur repart, ne suivre que l'exemplaire déjà reconnu,
+                // avec la même plaque et la même empreinte complète.
+                const bool driving = observed && driver == player && plate == parking.candidatePlate[i];
+                if (driving) match = parking.basis[i];
+                std::vector<uint32_t> live;
+                // Ne pas contourner un échec de plaque ou d'étage autour
+                // d'une place connue. La voiture doit être inoccupée.
+                if (match == Parking::Match::none && recover[i] && distance <= (protectedCar ? 30.f : 12.f)
+                    && std::abs(pos.z - origin.z) <= 2.5f && !driver.valid()
+                    && (!anchored || std::hypot(pos.x - s.pos().x, pos.y - s.pos().y) > 14.f)
+                    && !VEHICLE::GET_VEHICLE_NUMBER_OF_PASSENGERS(v)
+                    && (protectedCar || VEHICLE::IS_VEHICLE_SEAT_FREE(v, -1))) {
+                    if (!game::readParts(v, live) || live.size() >= maxParts || !Parking::sameBuild(store[i], live, 64)) {
+                        if (force) log("stationnement configuration différente emplacement=" + std::to_string(i + 1)
+                            + " fiche=" + std::to_string(store[i].parts.size()) + " véhicule=" + std::to_string(live.size()));
+                        continue;
+                    }
+                    stamps[i] = Parking::fingerprint(live);
+                    match = Parking::Match::nearby;
+                }
+                if (match == Parking::Match::none) {
+                    if (!anchored) continue;
+                    parking.diagnostic(i, now, !s.nearSpot(pos, 2.5f, 1.8f) ? "position ou étage"
+                        : !plate ? "plaque absente et pièces non confirmées"
+                        : "plaque, pièces ou modèle en double");
+                    continue;
+                }
+                if (protectedCar || observed) {
+                    if (!Parking::uniqueModel(i, store) || (!observed && driver.valid())
+                        || VEHICLE::GET_VEHICLE_NUMBER_OF_PASSENGERS(v) != 0) continue;
+                    if (live.empty() && (!game::readParts(v, live) || live.size() >= maxParts)) continue;
+                    stamps[i] = Parking::fingerprint(live);
+                    if (!stamps[i] || (driving && stamps[i] != parking.candidateParts[i])
+                        || (!Parking::sameBuild(store[i], live, 64)
+                            && !(match == Parking::Match::plate && s.parts == stamps[i]))) {
+                        parking.diagnostic(i, now, "configuration du véhicule protégé différente");
+                        continue;
+                    }
+                }
+                if (match == Parking::Match::nearby && persist && !protectedCar) {
+                    // Aucun transfert de butin à partir d'une simple correspondance de pièces.
+                    trunk::Archive file;
+                    if (!file.open(reports, i, model) || !file.saved.empty()) {
+                        parking.diagnostic(i, now, "coffre non vide ou illisible sans repère fiable");
+                        continue;
+                    }
+                }
                 if (owner >= 0) ambiguous[owner] = ambiguous[i] = true;
                 if (found[i].valid() && found[i] != v) ambiguous[i] = true;
                 found[i] = v;
+                plates[i] = plate;
+                matches[i] = match;
                 owner = i;
             }
         }
+        if (force) log("stationnement recherche, véhicules=" + std::to_string(count)
+            + " modèles garés à proximité=" + std::to_string(examined));
         for (int i = 0; i < capacity; ++i) {
             const auto v = found[i];
-            if (links[i].id || ambiguous[i] || !v.valid()) { parking.candidate[i] = {}; continue; }
-            if (std::exchange(parking.candidate[i], v) != v) { parking.due = now + 350; continue; }
+            if (ambiguous[i]) parking.diagnostic(i, now, "plusieurs correspondances");
+            if (links[i].id || ambiguous[i] || !v.valid()) { parking.dismiss(i); continue; }
+            if (!parking.confirm(i, v, plates[i], matches[i], now, stamps[i])) continue;
             std::vector<uint32_t> liveParts;
-            if (!game::matches(v, store[i].model) || trunk::official(v) || !game::readParts(v, liveParts)
-                || liveParts.empty() || linked(v)) continue;
+            if (!game::matches(v, store[i].model) || !game::readParts(v, liveParts)
+                || liveParts.empty() || linked(v) || (stamps[i] && stamps[i] != Parking::fingerprint(liveParts))) {
+                parking.dismiss(i);
+                parking.diagnostic(i, now, "véhicule ou pièces indisponibles");
+                continue;
+            }
+            const auto state = trunk::registration(v);
+            if (state.protectedCar()) {
+                if (!stamps[i]) { parking.dismiss(i); continue; }
+                if (!parking.observed[i])
+                    log("stationnement détecté en lecture seule emplacement=" + std::to_string(i + 1)
+                        + " modèle=" + hex(store[i].model) + " pièces=" + std::to_string(liveParts.size())
+                        + registrationDetails(state));
+                parking.observed[i] = true;
+                continue;
+            }
+            if (parking.observed[i])
+                log("stationnement libéré par le jeu emplacement=" + std::to_string(i + 1) + registrationDetails(state));
             auto& link = links[i];
             link = {v, store[i].model, ++serial};
             assignment[i] = link.id;
-            parking.candidate[i] = {};
+            parking.dismiss(i);
             workshop.bind(i, v, link.model, std::move(liveParts));
             startEquipment(link);
-            attachStorage(i, true);
+            const bool recovered = matches[i] == Parking::Match::nearby;
+            attachStorage(i, !recovered);
+            if (recovered) {
+                // Ne pas réutiliser la plaque d'une livraison plus récente
+                // si celle de la voiture retrouvée est encore indisponible.
+                parking.clear(i);
+                parking.remember(i, v, link.model);
+            }
             log("stationnement retrouvé " + tag(link) + " emplacement=" + std::to_string(i + 1)
-                + " modèle=" + hex(link.model));
+                + " modèle=" + hex(link.model) + " par=" +
+                (recovered ? "configuration complète à proximité" :
+                    matches[i] == Parking::Match::plate ? "plaque" : matches[i] == Parking::Match::parts
+                    ? "pièces et place" : matches[i] == Parking::Match::newPlate
+                    ? "plaque changée, place et pièces vérifiées" : "plaque et pièces, position différente"));
         }
+        parking.flush();
     }
     void tick(uint64_t now, Store& store) {
         if (pending()) {
@@ -963,6 +1101,7 @@ public:
             if (sync && game::available(PLAYER::PLAYER_PED_ID())) {
                 const char* reason = "véhicule protégé";
                 const auto reading = trunk::Manifest::read(link.entity, &reason, &writer);
+                if (reading && (reading->count || reading->readable())) link.loadSeen = reading->count != 0;
                 link.sync->tick(now, link.entity, reading, reason, writer);
             }
             if (gear) equipment(link, now);
@@ -1039,7 +1178,8 @@ public:
         if (!game::onFoot(caller)) return tell(t(T::Foot));
         if (getHookFeature("spawnVehicle") != 1 || !game::vehicleModel(saved.model))
             return tell(t(T::WrongModel));
-        if (copies.pending() || copies.storedId(slot) || copies.refresh(slot)) return tell(t(T::Already));
+        if (copies.pending() || copies.storedId(slot) || copies.refresh(slot) || copies.parking.candidate[slot].valid())
+            return tell(t(T::Already));
         index = slot;
         car = saved;
         const auto removed = std::erase_if(car.parts, game::tracker);

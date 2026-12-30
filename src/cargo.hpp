@@ -37,9 +37,10 @@ struct Manifest {
     std::vector<Guid> identities; // Comparaison en mémoire, y compris deux sacs identiques.
     bool operator==(const Manifest&) const = default;
 
-    static int ownedInventory(Vehicle car, const Writer* engine, const char** diagnostic) {
+    static int ownedInventory(Vehicle car, const Writer* engine, const char** diagnostic, bool* unallocated = nullptr) {
         const int inv = vh::invoke<int>(0xE4281958371DFEECull, car);
         if (!inv || inv == -1) {
+            if (unallocated) *unallocated = true;
             if (diagnostic) *diagnostic = "inventaire non créé";
             return -1;
         }
@@ -54,14 +55,16 @@ struct Manifest {
         return inv;
     }
 
-    static std::optional<Manifest> read(Vehicle car, const char** diagnostic = nullptr, const Writer* engine = nullptr) {
+    static std::optional<Manifest> read(Vehicle car, const char** diagnostic = nullptr, const Writer* engine = nullptr,
+                                        bool* unallocated = nullptr) {
+        if (unallocated) *unallocated = false;
         const auto failed = [diagnostic](const char* reason) -> std::optional<Manifest> {
             if (diagnostic) *diagnostic = reason;
             return {};
         };
         if (!car.valid() || official(car)) return {};
         Manifest result;
-        result.inventory = ownedInventory(car, engine, diagnostic);
+        result.inventory = ownedInventory(car, engine, diagnostic, unallocated);
         if (result.inventory == -1) return {};
         auto& seen = result.identities;
         // 13 racines possibles. Un sac peut lui-même contenir d'autres objets.

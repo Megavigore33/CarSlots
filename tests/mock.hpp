@@ -19,6 +19,9 @@ struct Mock {
     uint32_t version = 1794606036, tile = 0;
     int shown = 1, caption = 0, layers = 0;
     bool phoneTask = true, phoneOpen = false, recording = false, named = false, refuseCaption = false;
+    bool noDirectStorage = false;
+    int stockApps = 14, tileDraws = 0, extraParts = 0;
+    float tileX = -1, tileY = -1;
     int lang = 1, charges = 0, refunds = 0, reads = 0;
     int64_t money = 25000;
     bool failPayment = false, failRefund = false;
@@ -38,6 +41,8 @@ struct Mock {
     bool originalGone = false, switched = false, faded = false;
     bool official = false, bike = false, wrongOwner = false, failChild = false, badChild = false;
     bool temporary = false, tempIcon = false, personalIcon = false, unknownLink = false;
+    bool parkedAtHome = false;
+    int parkingScans = 0;
     bool schafter = false, mission = false, frozen = false, collisionOff = false, refuseHide = false;
     unsigned lootRows = 2;
     bool missingType = false;
