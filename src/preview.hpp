@@ -13,6 +13,44 @@ class Preview {
     int texture = -1;
     bool square = false;
     std::string path, key;
+    std::wstring suppliedGameDir;
+    static constexpr auto hookDir = L"VICEHOOK_GAME_DIR";
+
+    static std::wstring environment(const wchar_t* name) {
+        const DWORD size = GetEnvironmentVariableW(name, nullptr, 0);
+        if (!size) return {};
+        std::wstring value(size, L'\0');
+        const DWORD length = GetEnvironmentVariableW(name, value.data(), size);
+        if (!length || length >= size) return {};
+        value.resize(length);
+        return value;
+    }
+
+    // Suspect Native transmet le dossier du jeu sous son propre nom.
+    // ViceHook ouvre le catalogue au premier game-preview, puis garde le résultat.
+    void configureSuspect(const fs::path& mods) {
+        auto dir = environment(L"SUSPECT_NATIVE_GAME_DIR");
+        if (dir.empty()) return;
+        wchar_t configured[2]{};
+        if (GetEnvironmentVariableW(hookDir, nullptr, 0) || GetEnvironmentVariableW(L"LARP_GAME_DIR", nullptr, 0)
+            || GetPrivateProfileStringW(L"vicerpf", L"game", L"", configured, 2, (mods / L"ViceHook.ini").c_str())) {
+            logLine("[GarageLibre] aperçus Suspect Native : configuration existante conservée");
+            return;
+        }
+        const fs::path game(dir);
+        std::error_code error;
+        const auto store = game / L"data/ttdb/ui/ttdb_ui.ttpf";
+        if (!game.is_absolute() || !fs::is_regular_file(store, error) || !fs::file_size(store, error) || error) {
+            logLine("[GarageLibre] aperçus Suspect Native : ttdb_ui.ttpf introuvable ou vide");
+            return;
+        }
+        if (!SetEnvironmentVariableW(hookDir, dir.c_str())) {
+            logLine("[GarageLibre] aperçus Suspect Native : échec de VICEHOOK_GAME_DIR");
+            return;
+        }
+        suppliedGameDir = std::move(dir);
+        logLine("[GarageLibre] aperçus Suspect Native : dossier du jeu transmis à ViceHook");
+    }
 
     void load(uint64_t now) {
         if (texture != -2 || now < retryAt) return;
@@ -27,9 +65,15 @@ class Preview {
         if (texture == -1) logLine(("[GarageLibre] aperçu indisponible modèle=" + key + " " + path).c_str());
     }
 public:
-    void init() {
+    void init(const fs::path& mods) {
+        configureSuspect(mods);
         if (auto module = GetModuleHandleW(L"ViceHook.dll"))
             thumb = std::bit_cast<Thumb>(GetProcAddress(module, "thumbGet"));
+    }
+    void shutdown() {
+        if (!suppliedGameDir.empty() && environment(hookDir) == suppliedGameDir)
+            SetEnvironmentVariableW(hookDir, nullptr);
+        suppliedGameDir.clear();
     }
     void close() { model = 0; }
     void draw(uint64_t selected, const Names& names, uint64_t now) {

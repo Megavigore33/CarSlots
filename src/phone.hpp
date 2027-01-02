@@ -18,9 +18,12 @@ inline bool enabled = false;
 inline void blockMenuInput() {
     blockGameInput(VH_BLOCK_PAD_NAV);
     blockGameKey(VK_GAMEPAD_X);
+    blockGameKey(VK_GAMEPAD_Y);
     for (int group : {0, 2}) {
         PAD::DISABLE_CONTROL_ACTION(group, 0xFBD7B3E6u, TRUE); // INPUT_GAME_MENU_OPTION
         PAD::DISABLE_CONTROL_ACTION(group, 0x6DB8C62Fu, TRUE); // INPUT_FRONTEND_X
+        PAD::DISABLE_CONTROL_ACTION(group, 0x7C0162C0u, TRUE); // INPUT_FRONTEND_Y
+        PAD::DISABLE_CONTROL_ACTION(group, 0xCEFD9220u, TRUE); // INPUT_ENTER (Y / F)
     }
 }
 // Un dictionnaire dédié est prioritaire. Sinon, l'icône grise générique est

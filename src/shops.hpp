@@ -277,10 +277,10 @@ class Monitor {
         deferred = 0;
         sent = false;
     }
-    void warn(uint64_t now) {
+    void warn(uint64_t now, const Store& store) {
         if (!visit.selling || now > visit.until) {
             visit.warned = now;
-            tell(fmt(T::SaleWarn, std::to_string(visit.slot + 1)));
+            tell(fmt(T::SaleWarn, std::to_string(store.number(visit.slot))));
         }
         visit.selling = true;
         visit.until = now + 120000;
@@ -387,7 +387,7 @@ public:
         checkPage(now, driving, hidden, events);
         warning.tick(now, events, driving && hidden, shown || selected || pageId, alerts, input);
         if (!opted || !store.canWrite()) return false;
-        const auto number = std::to_string(i + 1);
+        const auto number = std::to_string(store.number(i));
         if (selected && (selected >> 32) != 0xC44A10D7)
             log("atelier sélection=" + hex(selected) + " emplacement=" + number);
         if (events & started) {
@@ -398,11 +398,11 @@ public:
             const auto shop = (events & contact) ? vendor.load() : 0u;
             log("vente contact=" + hex(shop) + " emplacement=" + number);
             if ((events & buyer) || !visit.atShop || shop == 0xC71DBE0E || shop == 0x9C8CB2DC)
-                warn(now);
+                warn(now, store);
         }
         if (events & offer) {
             log("vente confirmation ouverte emplacement=" + number);
-            warn(now);
+            warn(now, store);
         }
         if (events & paid) {
             visit.paidAt = now;

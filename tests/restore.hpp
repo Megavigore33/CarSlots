@@ -144,7 +144,7 @@ inline void storedVehicleTest(const fs::path& dir) {
     puts("OK  Inventaire non créé et fichier vide, rangement sans fausse alerte, contrôle du sac ajouté.");
     fs::remove(dir / "vehicules.gl");
     fs::remove(dir / "vehicules.gl.bak");
-    fs::remove(dir);
+    removeTestDirectory(dir);
     puts("OK  Disparition après rangement, silence si sauvegarde exacte, alerte unique si contenu à risque.");
 }
 
@@ -301,7 +301,7 @@ inline void run(const fs::path& dir) {
     assert(!disk.open(dir, 0, model) && !disk.store(original));
     for (const auto* name : {"vehicules.gl","coffre-1.glc","coffre-1.glc.bak","coffre-1.txt"})
         fs::remove(dir / name);
-    fs::remove(dir);
+    removeTestDirectory(dir);
     puts("OK  Coffres sur disque, autre inventaire, sac et 21 bijoux, vente, délais, refus, conflit et corruption.");
 }
 } // namespace restoretest

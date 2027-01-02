@@ -287,7 +287,7 @@ class Workshop {
         if (updated != store[slot]) {
             if (!store.update(slot, updated)) return false;
             log("atelier #" + std::to_string(slot + 1) + " pièces=" + std::to_string(updated.parts.size()));
-            tell(fmt(T::Synced, std::to_string(slot + 1)));
+            tell(fmt(T::Synced, std::to_string(store.number(slot))));
         }
         car.baseline = sorted;
         return true;
@@ -384,12 +384,17 @@ class Copies {
         std::optional<trunk::Manifest> cargo;
         std::shared_ptr<trunk::Sync> sync;
     };
-    std::array<Link, capacity> links{};
+    std::vector<Link> links = std::vector<Link>(capacity);
     uint32_t serial = 0;
     int returning = -1;
     uint64_t until = 0;
     std::vector<uint32_t> parts;
     static std::string tag(const Link& link) { return "#" + std::to_string(link.id); }
+    void status(T detailed, T simple, const Link& link) const {
+        const auto message = fmt(detailed, tag(link));
+        if (!debug) log(message);
+        tell(debug ? message : t(simple));
+    }
     static std::string registrationDetails(const trunk::Registration& state) {
         return " marqueur=" + std::to_string(state.marked) + " inventaire=" + hex(state.inventory)
             + " objet=" + std::to_string(state.item) + " icône personnelle=" + hex(uint32_t(state.personal))
@@ -491,7 +496,7 @@ class Copies {
         reveal(link);
         log(std::string(empty ? "rangement temporaire interrompu " : "rangement avec coffre interrompu ")
             + details + " cause=" + reason);
-        if (empty) return tell(fmt(T::Timeout, tag(link)));
+        if (empty) return status(T::Timeout, T::TimeoutShort, link);
         tell(t(T::CargoChanged));
     }
     bool linked(Vehicle v) const {
@@ -527,7 +532,7 @@ class Copies {
         auto& link = links[slot];
         if (!persist || !game::matches(link.entity, link.model) || trunk::official(link.entity)) return;
         link.sync = std::make_shared<trunk::Sync>();
-        if (!link.sync->open(reports, slot, link.model, delivered, GetTickCount64())) return;
+        if (!link.sync->open(reports, slot, link.model, delivered, GetTickCount64(), slots)) return;
         if (!delivered) {
             auto cargo = trunk::Manifest::read(link.entity, nullptr, &writer);
             if (cargo && cargo->count) link.loadSeen = true;
@@ -542,9 +547,11 @@ class Copies {
             + " modèle=" + hex(link.model) + (link.emptyHold ? " sans chargement" :
                 safe ? " coffre vérifié sur disque" : " coffre non garanti"));
         forget(slot);
-        if (!safe) tell(fmt(T::CargoRisk, number));
+        if (!safe) tell(fmt(T::CargoRisk, slots ? std::to_string(slots->number(slot)) : number));
     }
 public:
+    const Store* slots = nullptr;
+    bool debug = false;
     Workshop workshop;
     Parking parking;
     // Dernière attribution de chaque fiche, même si la vente a déjà fait
@@ -736,7 +743,7 @@ public:
             log("rappel refusé " + tag(link) + " joueur=" + std::to_string(aboard)
                 + " conducteur=" + std::to_string(driver) + " passagers=" + std::to_string(passengers)
                 + " siège libre=" + std::to_string(seatFree));
-            tell(fmt(T::Occupants, tag(link)));
+            status(T::Occupants, T::OccupantsShort, link);
             return false;
         }
         const float speed = ENTITY::GET_ENTITY_SPEED(v);
@@ -829,7 +836,7 @@ public:
             if ((retry && cargo) || !keep(link)) {
                 if (!cargo) {
                     log("rangement temporaire refusé " + tag(link));
-                    return tell(fmt(T::Timeout, tag(link)));
+                    return status(T::Timeout, T::TimeoutShort, link);
                 }
                 log("rangement avec coffre refusé " + tag(link));
                 return tell(t(T::CargoChanged));
@@ -841,7 +848,7 @@ public:
                 + " référence=" + hex(v.a) + "/" + hex(v.b));
             parking.clear(slot);
             parking.flush();
-            if (link.emptyHold) return tell(fmt(T::Returned, tag(link)));
+            if (link.emptyHold) return status(T::Returned, T::ReturnedShort, link);
             return tell(t(savedCargo(slot) ? T::CargoSaved : T::Session));
         }
 
@@ -1057,12 +1064,12 @@ public:
                     link.watchUntil = now + 30000;
                     link.checkAt = 0;
                     link.landing = {};
-                    tell(fmt(T::Returned, tag(link)));
+                    status(T::Returned, T::ReturnedShort, link);
                 }
                 returning = -1;
             } else if (now >= until) {
                 link.watchUntil = 0;
-                tell(fmt(T::Timeout, tag(link)));
+                status(T::Timeout, T::TimeoutShort, link);
                 returning = -1;
             }
         }
@@ -1085,7 +1092,7 @@ public:
                 // En cas de changement de personnage ou de refus, la voiture
                 // redevient simplement « Sorti » et reste rappelable à la main.
                 if (link.retried) {
-                    tell(fmt(T::Timeout, tag(link)));
+                    status(T::Timeout, T::TimeoutShort, link);
                 } else if (PLAYER::PLAYER_PED_ID() == link.recalledBy) {
                     recall(i, link.id, store, true);
                     if (pending()) link.watchUntil = expiry;
@@ -1130,8 +1137,8 @@ public:
             else if (link.checks == 2 && (detected || !ok)) link.checkAt = now + 400;
             else {
                 link.checkAt = 0;
-                if (!ok) tell(fmt(T::CheckTracker, tag(link)));
-                else if (detected) tell(fmt(T::Tracker, tag(link)));
+                if (!ok) status(T::CheckTracker, T::CheckTrackerShort, link);
+                else if (detected) status(T::Tracker, T::TrackerShort, link);
                 else log("copie " + tag(link) + " sans traceur connu au dernier contrôle");
             }
         }
@@ -1235,7 +1242,9 @@ public:
             game::strip(copy, current, ok);
             if (car.parts.empty()) {
                 if (ok) copies.workshop.bind(index, copy, car.model, current);
-                return stop(fmt(T::Bare, "#" + std::to_string(copies.id(index))));
+                const auto detail = fmt(T::Bare, "#" + std::to_string(copies.id(index)));
+                if (!copies.debug) log(detail);
+                return stop(copies.debug ? detail : t(T::BareShort));
             }
             if (!ok) return stop(t(T::NoParts));
             phase = Phase::fitting;
@@ -1267,8 +1276,10 @@ public:
         }
         log("contrôle #" + std::to_string(index + 1) + " présentes=" + std::to_string(count)
             + "/" + std::to_string(car.parts.size()) + " total=" + std::to_string(current.size()));
-        stop(fmt(T::Delivered, "#" + std::to_string(copies.id(index)),
-                 std::to_string(count) + "/" + std::to_string(car.parts.size())));
+        const auto detail = fmt(T::Delivered, "#" + std::to_string(copies.id(index)),
+                                std::to_string(count) + "/" + std::to_string(car.parts.size()));
+        if (!copies.debug) log(detail);
+        stop(copies.debug ? detail : t(size_t(count) == car.parts.size() ? T::DeliveredShort : T::Partial));
     }
 };
 } // namespace gl

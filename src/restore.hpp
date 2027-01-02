@@ -7,6 +7,7 @@ namespace gl::trunk {
 // vérification, le coffre vivant fait foi, y compris après retrait ou vente.
 class Sync {
     Archive file;
+    const Store* slots = nullptr;
     enum class Mode { observe, restore, stopped } mode = Mode::observe;
     uint64_t started = 0, deadline = 0;
     std::optional<Contents> candidate;
@@ -19,7 +20,8 @@ class Sync {
         logLine(("[GarageLibre] coffre persistant #" + std::to_string(file.slot + 1) + " " + message).c_str());
     }
     void notify(T text) const {
-        showNotification(("Car Slots  /  #" + std::to_string(file.slot + 1) + "  " + t(text)).c_str());
+        const auto number = slots ? slots->number(file.slot) : file.slot + 1;
+        showNotification(("Car Slots  /  #" + std::to_string(number) + "  " + t(text)).c_str());
     }
     void stop(const std::string& why) {
         report(why + ", fichier conservé");
@@ -73,8 +75,9 @@ public:
             && cargo.readable() && !cargo.bags.empty() && file.saved == cargo.bags
             && (!verifyDisk || file.unchanged());
     }
-    bool open(const fs::path& dir, int slot, uint64_t model, bool delivered, uint64_t now) {
+    bool open(const fs::path& dir, int slot, uint64_t model, bool delivered, uint64_t now, const Store* list = nullptr) {
         *this = {};
+        slots = list;
         started = now;
         due = now + (delivered ? 1800 : 400);
         if (!file.open(dir, slot, model)) {

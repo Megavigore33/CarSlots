@@ -1,8 +1,8 @@
-# Car Slots 1.0.5
+# Car Slots 1.1.0
 
-Mod pour GTA VI en mode histoire sur Vodka, avec ViceHook 0.13.0 ou ultérieur et le jeu Xbox Series 1.0.2.1 (build 1794606036). Pour le suivi du stationnement et les interactions en magasin, utilise ViceHook 0.21.0 ou ultérieur avec les fonctions correspondantes disponibles. La version visée pour ces essais est la 0.33.0 sur Vodka-continued. Cette mise à jour conserve le nom de fichier `GarageLibre.asi` et le format des fiches des versions précédentes. Ne charge qu’un exemplaire du mod.
+Mod pour GTA VI en mode histoire sur Vodka ou Suspect Native, avec ViceHook 0.13.0 ou ultérieur et le jeu Xbox Series 1.0.2.1 (build 1794606036). Pour le suivi du stationnement et les interactions en magasin, utilise ViceHook 0.21.0 ou ultérieur avec les fonctions correspondantes disponibles. La version visée pour ces essais est la 0.33.0 sur Vodka-continued et Suspect Native. La 1.1.0 conserve le nom `GarageLibre.asi` et lit les anciennes fiches. Avant la mise à jour, sauvegarde le dossier du mod comme indiqué dans la section [Installation](#installation). Ne charge qu’un exemplaire du mod.
 
-**100 emplacements supplémentaires** sont partagés entre Jason et Lucia et entre toutes les parties d’une même installation. Les emplacements personnels et les garages restent gérés par le jeu. Car Slots ajoute sa propre icône à l’accueil du téléphone. La liste est indépendante de Scooter Brothers.
+**200 emplacements supplémentaires** sur **20 pages de 10** sont partagés entre Jason et Lucia et entre toutes les parties d’une même installation. Les emplacements personnels et les garages restent gérés par le jeu. Car Slots ajoute sa propre icône à l’accueil du téléphone. La liste est indépendante de Scooter Brothers.
 
 ## Utiliser le téléphone
 
@@ -20,11 +20,20 @@ Pour signaler un souci d’ouverture, indique ta version de ViceHook et cherche 
 
 Pendant la session, Car Slots suit chaque exemplaire à partir de sa référence complète dans le jeu et lui attribue un numéro visible dans la commande de rangement. Deux voitures appelées depuis des fiches différentes restent distinctes même si elles ont le même modèle et la même plaque. Un exemplaire gardé en mémoire après rangement reste lié à sa fiche et ne peut pas être récupéré par la recherche de stationnement d’une autre fiche. Si tu enregistres la même voiture dans plusieurs fiches, seule la dernière permet de la ranger et suit ses modifications. Après un chargement, Car Slots peut attribuer un nouveau numéro à un véhicule retrouvé sur place.
 
+## Organiser la collection et les favoris
+
+- **Déplacer ou intervertir** — Sélectionne un véhicule, choisis **Déplacer**, puis va à la destination avec les flèches ou la croix directionnelle. Gauche et droite changent de page. Valide avec **A** ou **Entrée**. Sur une place libre, la voiture change de place. Sur une place occupée, les deux voitures échangent leurs positions. **B** ou **Retour arrière** annule.
+- **Ajouter aux favoris** — Choisis cette action sur une fiche pour lui attribuer la première place libre parmi les **50 favoris**. Une **★** précède son nom dans la liste générale. Pour choisir directement sa place, ouvre les favoris et valide une case libre, puis sélectionne la voiture dans la liste générale.
+- **Y** sur manette ou **F** au clavier bascule entre les deux listes. Les favoris ont cinq pages de dix places et leur propre ordre. Tu peux y utiliser les mêmes actions, y compris **Déplacer**, sans réorganiser la liste générale. Chaque fiche indique son numéro dans la liste générale.
+- **Retirer des favoris** enlève seulement l’étoile et le raccourci. **Libérer l’emplacement** supprime la fiche dans les deux listes. Une vente suivie ou le remplacement par une autre voiture retire aussi le favori.
+
+Pour échanger les places 14 et 6, sélectionne la voiture 14, choisis **Déplacer**, passe à la page précédente et descends de deux lignes. Valide **Intervertir** sur la ligne 06. Les voitures conservent leurs pièces, leur coffre, leur état *Sorti* et leur suivi de stationnement. Le tri et les favoris sont gratuits, même en mode immersif.
+
 ## Voir les sacs dans la liste
 
 Dès la première ouverture après un chargement, la liste indique le nombre de sacs de butin sauvegardés à côté du nom du véhicule, par exemple *Manana (1977) - 1 sac dans le coffre*. Un sac contenant plusieurs objets compte une seule fois. Si le coffre est vide, seul le nom apparaît. La mention *Sorti* à droite indique que la voiture est en circulation. Elle disparaît au rangement.
 
-Car Slots lit les fichiers texte `coffre-<numéro>.glc` des emplacements affichés sans appeler de véhicule. Il vérifie le modèle, le numéro de fiche et l’intégrité du fichier. Le compteur suit les sauvegardes du coffre, y compris après le retrait du dernier sac. Un chargement conservé uniquement en mémoire, un fichier absent ou invalide et les anciens relevés `.txt` ne produisent aucun compteur.
+Car Slots lit les fichiers texte `coffre-<identifiant>.glc` des emplacements affichés sans appeler de véhicule. Il vérifie le modèle, l’identifiant interne de la fiche et l’intégrité du fichier. Le compteur suit les sauvegardes du coffre, y compris après le retrait du dernier sac. Un chargement conservé uniquement en mémoire, un fichier absent ou invalide et les anciens relevés `.txt` ne produisent aucun compteur.
 
 ## Retrouver une voiture garée chez soi
 
@@ -65,6 +74,7 @@ Dans la liste, appuie sur **O** au clavier ou **X** sur une manette Xbox. Utilis
 - **Langue** — Par défaut, *Jeu* utilise la langue renvoyée par GTA VI à l’ouverture du menu. Les 13 langues sont intégrées à l’ASI, y compris les deux variantes de l’espagnol et les deux écritures du chinois. Les noms commerciaux des véhicules proviennent du catalogue intégré à Car Slots. Les diagnostics techniques restent en français. Si la détection est incorrecte, sélectionne ta langue avec les flèches.
 - **Enregistrement immersif** — Désactivé au départ. En mode gratuit, aucune consultation ni modification du portefeuille. Une fois l’option activée, chaque enregistrement sur une fiche vide est payant. **Remplacer une fiche occupée est gratuit. Libérer une place ne rembourse rien.** Une place libérée redevient payante. Les appels, rangements et passages à l’atelier restent sans frais supplémentaires du mod.
 - **Retirer les véhicules vendus** — Désactivé par défaut. Active cette option pour recevoir un avertissement au choix de *Vendre* chez Pay ’n’ Spray ou à l’entrée chez un revendeur reconnu. Le jeu reste maître de la confirmation et du prix. Vide le coffre avant la vente. **Une vente confirmée libère la fiche et efface sa sauvegarde de butin**, même si le véhicule reste sur place chez le revendeur. Recharger une ancienne partie ne rétablit pas la fiche.
+- **Détails de débogage** — Désactivé par défaut. Active cette option pour voir le numéro temporaire du véhicule et le bilan des pièces retrouvées dans les notifications. Les avertissements de sécurité et le journal ViceHook restent disponibles dans les deux modes.
 
 Le mod croise la voiture suivie, l’interaction de vente et les statistiques de véhicules vendus du mode histoire. Une annulation, la disparition du véhicule ou un gain d’argent ordinaire ne suffisent pas. Si le magasin ou les compteurs ne sont pas reconnus, la fiche reste disponible. En cas de vente sans retrait automatique, vérifie le paiement et la fiche avant de libérer l’emplacement manuellement.
 
@@ -90,13 +100,17 @@ La version 0.5.0 intègre l’illustration fournie dans `GarageLibre.asi`, pour 
 
 Le dictionnaire dédié `mods/loose/CarSlots/stream/carslots.ztd`, si tu l’utilises, garde la priorité. Quand `textureSwapAdd` est disponible, le mod remplace en mémoire l’icône générique du téléphone. Une autre extension qui utilise cette même texture peut aussi afficher la voiture rouge.
 
-**Rendu Native de Vodka-continued** — Si le remplacement de texture échoue, Car Slots 1.0.5 peut dessiner son logo sur l’écran du téléphone avec ViceHook 0.26.0 ou ultérieur. Le mod utilise la grille standard à quatre colonnes et suppose que Car Slots est la première application ajoutée après Réglages. Un autre mod qui réorganise la grille peut décaler le logo. Si la grille est illisible ou non prise en charge, le téléphone garde son icône par défaut. Aucun fichier du jeu n’est modifié.
+**Rendu Native de Vodka-continued** — Si le remplacement de texture échoue, Car Slots peut dessiner son logo sur l’écran du téléphone avec ViceHook 0.26.0 ou ultérieur. Le mod utilise la grille standard à quatre colonnes et suppose que Car Slots est la première application ajoutée après Réglages. Un autre mod qui réorganise la grille peut décaler le logo. Si la grille est illisible ou non prise en charge, le téléphone garde son icône par défaut. Aucun fichier du jeu n’est modifié.
 
 Ferme le jeu avant de remplacer l’ASI. Dans `mods/ViceHook.log`, cherche *icône sur écran du téléphone active* et *grille du téléphone* pour le rendu de secours, ou *lectures de la tuile* pour le remplacement de texture. Vérifie aussi que le logo disparaît quand tu ouvres une autre application.
 
 L’original est dans `assets\carslotsicon.png` du projet source. Les ressources `tile.bc7` et `logo.bgra` sont prêtes à compiler. Pour les régénérer, exécute `./pack-icon.ps1 -Vicerpf <chemin-de-vicerpf.exe> -Game <dossier-du-jeu>` avec [vicerpf 0.9.8](https://github.com/0x000NULL/vicerpf/releases/tag/v0.9.8), puis `build.cmd test`. Aucun chargeur complémentaire n’est nécessaire pour cette icône.
 
 ## Aperçu et passage à l’atelier
+
+**Suspect Native (1.0.6)** — Si le lanceur fournit `SUSPECT_NATIVE_GAME_DIR`, Car Slots vérifie que le dossier contient `data/ttdb/ui/ttdb_ui.ttpf` et transmet le chemin à ViceHook pour cette session de jeu. Les réglages existants `VICEHOOK_GAME_DIR`, `LARP_GAME_DIR` et `[vicerpf] game` dans `ViceHook.ini` gardent la priorité. Aucune variable Windows permanente ni aucun fichier de configuration ne sont modifiés.
+
+Pour vérifier les aperçus, relance entièrement le jeu et sélectionne une voiture comme la Schafter S. Dans `mods/ViceHook.log`, cherche *dossier du jeu transmis à ViceHook* au démarrage, puis *previews: opened the game's UI texture store* à la première demande d’image.
 
 **Depuis la 1.0.1**, Car Slots intègre les noms de 327 modèles, leurs catégories et les correspondances des aperçus dans `GarageLibre.asi`. Les anciennes fiches fonctionnent immédiatement. Kerosene et son fichier `vehicles.txt` ne sont plus utilisés. Les variantes d’un même modèle partagent son nom et son image.
 
@@ -121,7 +135,7 @@ Si l’atelier a recréé la voiture ou si tu ne vois aucune notification après
 - **Si la restauration reste en attente**, approche-toi, ouvre le coffre et vérifie son contenu. Referme-le et attends quelques secondes. Car Slots ne force pas la fusion avec un autre chargement. En cas de résultat incertain, il suspend les ajouts pour cet exemplaire et conserve le fichier. Vérifie le coffre avant toute nouvelle opération.
 - **Limites** — Trois types de sacs, seize types de butin, jusqu’à 99 unités de chaque type par sac. Les armes, les consommables aléatoires et les autres objets non reconnus ne sont pas recréés. Un sac non pris en charge empêche la sauvegarde partielle du coffre. Récupère le butin avant de remplacer ou de libérer une fiche, car cela réinitialise le coffre associé.
 
-Les données sont dans `mods\GarageLibre\coffre-1.glc` pour le premier emplacement et ainsi de suite. Le fichier contient le numéro, le modèle et les types, quantités et places des sacs et objets. Les références temporaires restent en mémoire. Une version précédente peut se trouver dans `coffre-1.glc.bak`. Il n’y a pas de retour automatique à cette copie, pour éviter de faire réapparaître du butin vendu. Pour sauvegarder tes données, copie tout le dossier `mods\GarageLibre` jeu fermé.
+Les données sont dans `mods\GarageLibre\coffre-1.glc` pour la fiche d’identifiant interne 1. Cet identifiant reste fixe quand tu déplaces le véhicule. Il peut donc différer de la position affichée. Laisse les noms des fichiers inchangés. Le fichier contient le numéro, le modèle et les types, quantités et places des sacs et objets. Les références temporaires restent en mémoire. Une version précédente peut se trouver dans `coffre-1.glc.bak`. Il n’y a pas de retour automatique à cette copie, pour éviter de faire réapparaître du butin vendu. Pour sauvegarder tes données, copie tout le dossier `mods\GarageLibre` jeu fermé.
 
 ### Conservation pendant la session
 
@@ -143,21 +157,23 @@ Pour une voiture ordinaire sans statut temporaire, Car Slots retire le véhicule
 
 ### Relevé du coffre
 
-Ouvrir la fiche d’un véhicule sorti déclenche une lecture de son inventaire. Car Slots exige que le jeu confirme le lien avec cet exemplaire précis. Lorsqu’il peut lire les objets, il écrit un relevé dans `mods\GarageLibre\coffre-1.txt` pour l’emplacement 1, et ainsi de suite. Le fichier indique le modèle, les identifiants de type, les quantités et la hiérarchie. La profondeur 0 correspond aux conteneurs racines. La dernière section permet de comparer la lecture précédente du même exemplaire si elle existe. Le fichier peut être ancien si le véhicule a changé ou si la lecture a échoué. Vérifie le modèle et les lignes *coffre* dans `mods\ViceHook.log`.
+Ouvrir la fiche d’un véhicule sorti déclenche une lecture de son inventaire. Car Slots exige que le jeu confirme le lien avec cet exemplaire précis. Lorsqu’il peut lire les objets, il écrit un relevé dans `mods\GarageLibre\coffre-1.txt` pour la fiche d’identifiant interne 1. Le fichier indique le modèle, les identifiants de type, les quantités et la hiérarchie. La profondeur 0 correspond aux conteneurs racines. La dernière section permet de comparer la lecture précédente du même exemplaire si elle existe. Le fichier peut être ancien si le véhicule a changé ou si la lecture a échoué. Vérifie le modèle et les lignes *coffre* dans `mods\ViceHook.log`.
 
 **Le relevé .txt sert au diagnostic.** Car Slots ne l’importe pas automatiquement. Un fichier .glc illisible, modifié pendant la restauration ou associé à une autre voiture bloque la synchronisation. Dans le journal, cherche *coffre persistant #1* pour le premier emplacement, puis *sauvegarde vérifiée*, *restauration prévue*, *restauration vérifiée* ou la raison du refus. Le numéro indiqué après *coffre persistant* désigne la fiche, indépendamment du numéro de l’exemplaire sorti.
 
 ## Installation
 
+**Mise à jour depuis une version 1.0.x ou antérieure** — Jeu fermé, copie le dossier complet `mods\GarageLibre` à part avant de remplacer l’ASI. La 1.1.0 lit les 100 anciennes fiches dans leur ordre initial. La première écriture de la collection, y compris un changement de favori, enregistre `vehicules.gl` au nouveau format. Pour revenir à l’ancienne version, rétablis ensemble son ASI et la copie du dossier. Tu retrouveras l’état de la collection au moment de la copie.
+
 1. Ferme le jeu. Pour les premiers essais, garde une sauvegarde de jeu séparée et utilise une voiture ordinaire en mode libre.
-2. Copie uniquement `GarageLibre.asi` dans le dossier `mods` qui contient déjà `ViceHook.dll`, à côté de `Kerosene.asi` si tu l’utilises. Choisis l’installation que tu lances, par exemple `Vodka-continued\mods` ou `Vodka\mods`. L’ASI se trouve dans `dist` après compilation ou à la racine du ZIP prêt à tester.
-3. Vérifie que le chargement des mods natifs et ViceHook restent activés dans Vodka. Lance une partie et ouvre le téléphone une fois en jeu. Si tu avais déjà le téléphone ouvert, ferme-le puis rouvre-le.
+2. Copie uniquement `GarageLibre.asi` dans le dossier `mods` qui contient déjà `ViceHook.dll`, à côté de `Kerosene.asi` si tu l’utilises. Choisis l’installation que tu lances, par exemple `Vodka-continued\mods`, `Vodka\mods` ou `Suspect\Suspect\mods`. L’ASI se trouve dans `dist` après compilation ou à la racine du ZIP prêt à tester.
+3. Vérifie que le chargement des mods natifs et ViceHook restent activés dans ton lanceur. Lance une partie et ouvre le téléphone une fois en jeu. Si tu avais déjà le téléphone ouvert, ferme-le puis rouvre-le.
 
 Conserve ta DLL ViceHook actuelle. Pour les noms et les aperçus du catalogue, il suffit d’installer `GarageLibre.asi` avec ViceHook. Si Kerosene est déjà installé, tu peux le garder.
 
 ## Vérifications conseillées
 
-Pour la 1.0.5, garde une copie de `mods\GarageLibre` et utilise une voiture de faible valeur sur une partie de test.
+Pour la 1.1.0, garde une copie de `mods\GarageLibre` et utilise une voiture de faible valeur sur une partie de test.
 
 1. Gare-la chez toi, laisse-la deux secondes à l’arrêt et recharge ta partie. Vérifie le statut *Sorti* près de la place, puis range la voiture. Un seul exemplaire doit apparaître au prochain appel. Recharge ensuite la même sauvegarde, approche-toi de la voiture sans en demander une autre et ouvre la liste. Pour une voiture unique et un coffre vide, vérifie le retour du statut *Sorti* et l’absence d’alerte de coffre.
 2. Entre dans l’atelier avec cette voiture en bon état et relâche les commandes. L’avertissement doit passer seul. Refais le test avec une voiture absente de Car Slots et non enregistrée par le jeu. Cette fois, l’écran doit attendre ton choix. Les achats et les réparations doivent toujours attendre ta confirmation.
@@ -192,6 +208,7 @@ Pour vérifier le rangement, enregistre une voiture ordinaire, vérifie le statu
 | Ouvrir depuis le téléphone | Entrée sur l’icône | A sur l’icône |
 | Raccourci direct | Fin | — |
 | Options depuis la liste | O | X |
+| Basculer entre tous les véhicules et les favoris | F | Y |
 | Modifier une option | ← / → | Croix gauche / droite |
 | Choisir une ligne ou une action | ↑ / ↓ | Croix haut / bas |
 | Changer de page | ← / → | Croix gauche / droite |
@@ -208,9 +225,9 @@ Le bilan des pièces compte les identifiants retrouvés. Même si tous sont pré
 
 ## Fichiers et diagnostic
 
-- **Stockage** — `mods\GarageLibre\vehicules.gl` apparaît au premier enregistrement. Chaque installation de Vodka a sa propre liste. Le mod ne lit ni ne modifie les fichiers de sauvegarde de GTA VI. Le jeu peut sauvegarder les conséquences de tes actions.
+- **Stockage** — `mods\GarageLibre\vehicules.gl` apparaît au premier enregistrement. Chaque dossier de mods a sa propre liste. Le mod ne lit ni ne modifie les fichiers de sauvegarde de GTA VI. Le jeu peut sauvegarder les conséquences de tes actions.
 - **Secours** — À partir de la deuxième écriture, `vehicules.gl.bak` contient la version précédente. Si le fichier principal est illisible, le mod passe en lecture seule et tente d’utiliser cette copie. Jeu fermé, garde à part les deux fichiers avant de **copier** une version valide sous le nom `vehicules.gl`. Ne modifie pas le contenu à la main.
-- **Journal** — Dans `mods\ViceHook.log`, recherche `[GarageLibre]` et `Car Slots v1.0.5` puis `catalogue intégré=327`. Les lignes *statut #* indiquent la référence du véhicule, son marqueur, son lien d’inventaire et ses icônes. Cherche ensuite *rangement temporaire* et *déplacement* pour comparer les numéros. Pour le stationnement, cherche *stationnement enregistré*, *stationnement recherche*, puis *stationnement retrouvé*, *stationnement détecté en lecture seule*, *stationnement libéré par le jeu* ou *stationnement ignoré*. En cas de réapparition, les lignes *rangement maintenu* et *rangement avec coffre interrompu* précisent la fiche, la référence, la visibilité, les collisions et, en cas d’annulation, la cause. En magasin, relève les lignes *atelier texte véhicule non enregistré*, *atelier continuer manette A*, *pad press over*, *atelier continuer natif* ou *atelier continuer annulé*, *atelier dialogue*, *atelier sélection*, *vente suivi*, *vente contact*, *vente confirmation ouverte* et *vente confirmée*. Pour un paiement, cherche *BuckMe disponible*, *BuckMe emplacement*, *BuckMe confirmé* ou *BuckMe suspendu*. Pour vérifier un rangement, compare les numéros et références des lignes *véhicule enregistré sorti*, *copie*, *rappel*, *réapparition* et *second rappel confirmé*. Pour une voiture qui reste en l’air, relève les lignes *placement distance*, *réveil physique*, *impulsion de descente* ou *en attente du sol*. Pour les autres fonctions, relève les lignes *atelier #*, *aperçu indisponible*, *placement refusé*, *rappel refusé*, *Rangement annulé*, *traceur* et les éventuelles lignes `spawnVehicle`. Les tests hors jeu simulent les fonctions du jeu. L’affichage, le passage en magasin et les réactions du jeu restent à vérifier en partie.
+- **Journal** — Dans `mods\ViceHook.log`, recherche `[GarageLibre]` et `Car Slots v1.1.0` puis `catalogue intégré=327`. Les lignes *statut #* indiquent la référence du véhicule, son marqueur, son lien d’inventaire et ses icônes. Cherche ensuite *rangement temporaire* et *déplacement* pour comparer les numéros. Pour le stationnement, cherche *stationnement enregistré*, *stationnement recherche*, puis *stationnement retrouvé*, *stationnement détecté en lecture seule*, *stationnement libéré par le jeu* ou *stationnement ignoré*. En cas de réapparition, les lignes *rangement maintenu* et *rangement avec coffre interrompu* précisent la fiche, la référence, la visibilité, les collisions et, en cas d’annulation, la cause. En magasin, relève les lignes *atelier texte véhicule non enregistré*, *atelier continuer manette A*, *pad press over*, *atelier continuer natif* ou *atelier continuer annulé*, *atelier dialogue*, *atelier sélection*, *vente suivi*, *vente contact*, *vente confirmation ouverte* et *vente confirmée*. Pour un paiement, cherche *BuckMe disponible*, *BuckMe emplacement*, *BuckMe confirmé* ou *BuckMe suspendu*. Pour vérifier un rangement, compare les numéros et références des lignes *véhicule enregistré sorti*, *copie*, *rappel*, *réapparition* et *second rappel confirmé*. Pour une voiture qui reste en l’air, relève les lignes *placement distance*, *réveil physique*, *impulsion de descente* ou *en attente du sol*. Pour les autres fonctions, relève les lignes *atelier #*, *aperçu indisponible*, *placement refusé*, *rappel refusé*, *Rangement annulé*, *traceur* et les éventuelles lignes `spawnVehicle`. Les tests hors jeu simulent les fonctions du jeu. L’affichage, le passage en magasin et les réactions du jeu restent à vérifier en partie.
 - **Retrait** — Jeu fermé, retire `GarageLibre.asi` du dossier des mods. Tu peux conserver le dossier `GarageLibre` pour retrouver tes emplacements plus tard.
 
 ## Développement

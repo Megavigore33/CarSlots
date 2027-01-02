@@ -5,6 +5,22 @@
 #include <cassert>
 #include <cstdio>
 #include <cmath>
+
+// La suppression différée de Windows peut laisser un répertoire de test
+// momentanément occupé. Ne jamais ignorer une erreur persistante.
+static void removeTestDirectory(const std::filesystem::path& dir) {
+    for (int n = 0; ; ++n) {
+        std::error_code ec;
+        std::filesystem::remove(dir, ec);
+        if (!ec) return;
+        if (n == 25 || (ec.value() != ERROR_DIR_NOT_EMPTY && ec.value() != ERROR_SHARING_VIOLATION
+                        && ec.value() != ERROR_ACCESS_DENIED))
+            throw std::filesystem::filesystem_error("nettoyage du test", dir, ec);
+        if (n == 0) std::fprintf(stderr, "Nettoyage en attente, erreur Windows %d, %ls\n", ec.value(), dir.c_str());
+        Sleep(10);
+    }
+}
+
 #include "buckme.hpp"
 #include "trunk.hpp"
 #include "restore.hpp"
@@ -52,7 +68,7 @@ void storageTest(const fs::path& dir) {
         car.parts.assign(maxParts, UINT32_MAX);
     }
     const auto full = encode(test);
-    assert(full.size() < 1024 * 1024);
+    assert(full.size() < 2 * 1024 * 1024);
     assert(decode(full, parsed) && parsed == test);
     assert(!decode(full.substr(0, full.size() - 3), parsed));
     auto damaged = full;
@@ -79,7 +95,7 @@ void storageTest(const fs::path& dir) {
     std::ofstream(dir / L"vehicules.gl.bak", std::ios::trunc) << "endommagé";
     b.open(dir);
     assert(!b.canWrite() && !b.recovered && b.used() == 0);
-    puts("OK  Format, 100 emplacements, limite de taille, sauvegarde de secours et conflit.");
+    puts("OK  Format, 200 emplacements, limite de taille, sauvegarde de secours et conflit.");
 }
 
 Mock& m = *mockState();
@@ -312,7 +328,8 @@ void frame(DWORD key = 0) {
     m.screen[0] = 0;
     m.drawn = -1;
     m.locked = false;
-    m.blockX = false;
+    m.blockX = m.blockY = false;
+    m.disabledY = 0;
     m.disabledX = 0;
     if (key) m.keyboard(key, 1, 0, FALSE, FALSE, FALSE, FALSE);
     SwitchToFiber(fiber);
@@ -443,6 +460,200 @@ void confirmRecall() {
     frame(VK_DOWN);
     frame(VK_RETURN);
 }
+void organizationTest(const fs::path& dir) {
+    fs::create_directory(dir);
+    // Ancienne collection, y compris deux voitures identiques et une fiche 100.
+    std::string old = header(1);
+    for (int i = 0; i < 100; ++i)
+        old += i == 5 || i == 13 || i == 99 ? hex(buffalo) + " ffff4321 103 104\n" : "0\n";
+    old += "#" + hex(checksum(old)) + "\n";
+    const auto path = dir / "vehicules.gl", backup = dir / "vehicules.gl.bak";
+    assert(Store::atomicWrite(path, old));
+    Store store;
+    store.open(dir);
+    std::string bytes;
+    assert(store.canWrite() && store.used() == 3 && store[99] == saved && !store[199].model);
+    assert(Store::read(path, bytes) == Store::Read::ok && bytes == old);
+    assert(store.setFavorite(13, true) && store.setFavorite(5, true));
+    assert(!store.setFavorite(13, true) && !store.setFavorite(0, true));
+    assert(store.move(13, 5, false) && store.move(13, 199, false));
+    assert(store.atPosition(5) == 13 && store.number(5) == 200 && store.atPosition(0, true) == 13);
+    assert(store.move(0, 1, true) && store.move(1, 49, true));
+    store.open(dir);
+    assert(store.atPosition(49, true) == 13 && store.atPosition(0, true) == 5 && store.number(13) == 6);
+    assert(store.update(13, upgraded) && store.favorite(13)); // atelier
+    assert(store.update(13, saved, nullptr, true) && !store.favorite(13));
+    assert(store.update(5, {}) && !store.favorite(5)); // vente ou suppression
+    assert(store.favoriteCount() == 0 && !store.move(0, 1, false));
+    for (int i = 0; i <= 50; ++i) {
+        assert(store.update(i, saved));
+        assert(store.setFavorite(i, true) == (i < 50));
+    }
+    assert(store.favoriteCount() == 50 && store.move(0, 49, true));
+    Store concurrent;
+    concurrent.open(dir);
+    assert(store.setFavorite(29, false) && store.setFavorite(50, true));
+    assert(!concurrent.move(0, 1, true) && !concurrent.canWrite());
+    store.open(dir);
+    assert(store.atPosition(29, true) == 50 && store.atPosition(49, true) == 0);
+    Fleet fleet{};
+    Positions invalid;
+    invalid.general[0] = 1;
+    assert(!decode(encode(fleet, invalid), fleet));
+    invalid = {};
+    invalid.favorites[0] = 15;
+    assert(!decode(encode(fleet, invalid), fleet));
+    fleet[15] = saved;
+    invalid.favorites[1] = 15;
+    assert(!decode(encode(fleet, invalid), fleet));
+    assert(Store::atomicWrite(path, "incomplet"));
+    store.open(dir);
+    assert(store.recovered && !store.canWrite() && store.favoriteCount() == 49 && store.number(5) == 200);
+    fs::remove(path);
+    fs::remove(backup);
+    removeTestDirectory(dir);
+    puts("OK  Organisation, conversion 100 vers 200, ordre indépendant, limite de 50, secours et conflits.");
+}
+
+void favoritesMenuTest(const fs::path& dir) {
+    const auto asi = dir / "GarageLibre.asi", data = dir / "GarageLibre";
+    fs::create_directory(dir);
+    fs::copy_file(".build/sim/GarageLibre.asi", asi);
+    Store fleet;
+    fleet.open(data);
+    assert(fleet.update(5, saved) && fleet.update(13, continuity::record));
+    trunk::Archive cargo;
+    assert(cargo.open(data, 13, continuity::record.model));
+    assert(cargo.store({{trunk::places[1], trunk::Bag{0x970d49ae, {{0x446b2ffd, 4}}}}}));
+    const auto keys = [](std::initializer_list<DWORD> list) { for (auto key : list) frame(key); };
+    start(asi);
+    keys({VK_END, VK_RIGHT, VK_DOWN, VK_DOWN, VK_DOWN});
+    assert(strstr(m.screen, "14\nSchafter S - 1 sac") && strstr(m.screen, "2 / 200"));
+    keys({VK_RETURN, VK_DOWN, VK_DOWN, VK_DOWN, VK_RETURN});
+    assert(strstr(m.screen, "★ Schafter S - 1 sac"));
+    keys({VK_RETURN, VK_DOWN, VK_DOWN, VK_RETURN, VK_LEFT, VK_DOWN, VK_DOWN});
+    assert(strstr(m.screen, "Intervertir"));
+    frame(VK_GAMEPAD_A);
+    assert(strstr(m.screen, "06\n★ Schafter S - 1 sac"));
+    keys({VK_RIGHT, VK_UP, VK_UP, VK_RETURN, VK_DOWN, VK_DOWN, VK_DOWN, VK_RETURN});
+    assert(strstr(m.screen, "14\n★ Buffalo"));
+    frame(VK_GAMEPAD_Y);
+    assert(m.blockY && m.disabledY == 15 && strstr(m.screen, "2 / 50") && strstr(m.screen, "Page 1 / 5"));
+    assert(strstr(m.screen, "01\nSchafter S - 1 sac") && strstr(m.screen, "02\nBuffalo"));
+    keys({VK_RETURN, VK_DOWN, VK_DOWN, VK_RETURN, VK_DOWN, VK_RETURN});
+    assert(strstr(m.screen, "01\nBuffalo") && strstr(m.screen, "02\nSchafter S - 1 sac"));
+    keys({VK_RETURN, VK_DOWN, VK_DOWN, VK_RETURN, VK_LEFT, VK_BACK});
+    assert(strstr(m.screen, "Page 1 / 5") && strstr(m.screen, "02\nSchafter S"));
+    keys({VK_RETURN, VK_DOWN, VK_DOWN, VK_RETURN, VK_LEFT, VK_RETURN});
+    assert(strstr(m.screen, "42\nSchafter S - 1 sac") && !m.charges && !m.spawns);
+    frame('F');
+    assert(strstr(m.screen, "14\n★ Buffalo") && strstr(m.screen, "Page 2 / 20"));
+    keys({VK_RETURN, VK_DOWN, VK_DOWN, VK_RETURN, VK_RIGHT, VK_RETURN});
+    assert(strstr(m.screen, "24\n★ Buffalo") && cargo.unchanged());
+    keys({'O', VK_UP, VK_RIGHT, VK_BACK, VK_END});
+    stop();
+    fleet.open(data);
+    assert(fleet.atPosition(5) == 13 && fleet.atPosition(23) == 5 && fleet.atPosition(41, true) == 13);
+    start(asi);
+    keys({VK_END, 'F', VK_RETURN, VK_RETURN});
+    frames();
+    assert(m.spawns == 1 && m.spawned == buffalo && strstr(m.message, "3/3"));
+    frame(VK_END);
+    assert(strstr(m.screen, "01\nBuffalo (2007)\nSorti") && strstr(m.screen, "Page 1 / 5"));
+    keys({VK_RETURN, VK_DOWN, VK_DOWN, VK_DOWN, VK_RETURN});
+    assert(strstr(m.screen, "01\nLibre") && !m.deleteCalls);
+    keys({VK_RETURN, VK_LEFT, VK_RETURN, VK_BACK, 'F'});
+    assert(strstr(m.screen, "Page 1 / 20") && !m.charges);
+    frame('F');
+    keys({VK_RETURN, VK_RIGHT, VK_RIGHT, VK_DOWN, VK_DOWN, VK_DOWN, VK_RETURN});
+    assert(strstr(m.screen, "01\nBuffalo (2007)\nSorti") && !m.charges);
+    keys({VK_RETURN, VK_DOWN, VK_DOWN, VK_RETURN, VK_RIGHT, VK_RETURN});
+    assert(strstr(m.screen, "11\nBuffalo (2007)\nSorti") && m.spawns == 1);
+    keys({'F', VK_RETURN, VK_DOWN, VK_DOWN, VK_RETURN, VK_RIGHT, VK_RETURN});
+    assert(strstr(m.screen, "34\n★ Buffalo (2007)\nSorti"));
+    keys({'F', VK_RETURN});
+    confirmRecall();
+    frame();
+    assert(m.deleteCalls == 1 && cargo.unchanged());
+    stop();
+    // Les deux dernières places sont utilisables, même après redémarrage.
+    start(asi);
+    m.inCar = true;
+    keys({VK_END, VK_UP, VK_RETURN});
+    assert(!m.locked && strstr(m.message, "200"));
+    keys({VK_END, VK_GAMEPAD_Y, VK_UP, VK_RETURN, VK_RETURN});
+    assert(strstr(m.screen, "50\nBuffalo (2007)\nSorti") && strstr(m.screen, "Page 5 / 5"));
+    keys({VK_GAMEPAD_Y, 'O', VK_UP, VK_LEFT, VK_BACK});
+    assert(strstr(m.screen, "200\n★ Buffalo (2007)\nSorti") && !m.charges);
+    stop();
+    fleet.open(data);
+    Settings prefs;
+    prefs.open(data);
+    assert(!prefs.debug && fleet[199] == saved && fleet.atPosition(49, true) == 199);
+    for (auto file : {"options.ini", "vehicules.gl", "vehicules.gl.bak", "coffre-14.glc", "coffre-6.txt",
+                      "coffre-6.glc", "coffre-200.txt", "parking.glp"}) fs::remove(data / file);
+    removeTestDirectory(data);
+    fs::remove(asi);
+    removeTestDirectory(dir);
+    puts("OK  Favoris Y/F, échange 14 et 6, deux listes, déplacement à vide, étoile, coffre, rappel et débogage.");
+}
+
+void suspectPreviewTest(const fs::path& dir) {
+    // Ces variables sont locales au processus du simulateur.
+    constexpr auto suspect = L"SUSPECT_NATIVE_GAME_DIR";
+    constexpr auto vice = L"VICEHOOK_GAME_DIR";
+    constexpr auto larp = L"LARP_GAME_DIR";
+    const auto asi = dir / "GarageLibre.asi", data = dir / "GarageLibre";
+    const auto game = dir / L"Jeu été", ui = game / "data/ttdb/ui";
+    const auto store = ui / "ttdb_ui.ttpf";
+    const auto ini = dir / "ViceHook.ini";
+    fs::create_directories(ui);
+    fs::copy_file(".build/sim/GarageLibre.asi", asi);
+    Store fleet;
+    fleet.open(data);
+    assert(fleet.update(0, continuity::record));
+    const auto hookPath = [&] {
+        wchar_t path[1024]{};
+        assert(GetEnvironmentVariableW(vice, path, 1024) < 1024);
+        return std::wstring(path);
+    };
+    for (auto name : {suspect, vice, larp}) SetEnvironmentVariableW(name, nullptr);
+    start(asi);
+    assert(hookPath().empty());
+    stop();
+    assert(SetEnvironmentVariableW(suspect, game.c_str()));
+    start(asi);
+    assert(hookPath().empty());
+    stop();
+    std::ofstream(store, std::ios::binary) << "test";
+    start(asi);
+    assert(hookPath() == game.native());
+    frame(VK_END);
+    assert(m.drawn == 0 && std::string_view(m.imagePath) == "game-preview:v/d88be6b046b055e2");
+    stop();
+    assert(hookPath().empty());
+    start(asi);
+    assert(SetEnvironmentVariableW(vice, L"autre"));
+    stop();
+    assert(hookPath() == L"autre");
+    start(asi);
+    assert(hookPath() == L"autre");
+    stop();
+    assert(hookPath() == L"autre");
+    assert(SetEnvironmentVariableW(vice, nullptr) && SetEnvironmentVariableW(larp, L"Vodka"));
+    start(asi);
+    assert(hookPath().empty());
+    stop();
+    assert(SetEnvironmentVariableW(larp, nullptr));
+    std::ofstream(ini) << "[vicerpf]\ngame=C:\\autre\\Game\n";
+    start(asi);
+    assert(hookPath().empty());
+    stop();
+    assert(SetEnvironmentVariableW(suspect, nullptr));
+    for (const auto& file : {ini, store, data / "vehicules.gl", data / "options.ini", asi}) fs::remove(file);
+    for (const auto& folder : {ui, ui.parent_path(), game / "data", game, data, dir}) removeTestDirectory(folder);
+    puts("OK  Suspect Native, chemin Unicode avant aperçu, dossier absent, priorité des réglages et déchargement.");
+}
 void parkedListTest(const fs::path& dir) {
     const auto asi = dir / "GarageLibre.asi", data = dir / "GarageLibre";
     fs::create_directory(dir);
@@ -479,9 +690,9 @@ void parkedListTest(const fs::path& dir) {
     assert(strstr(m.screen, "Ranger le véhicule") && fs::exists(data / "parking.glp"));
     stop();
     for (auto file : {"vehicules.gl", "parking.glp", "options.ini"}) fs::remove(data / file);
-    fs::remove(data);
+    removeTestDirectory(data);
     fs::remove(asi);
-    fs::remove(dir);
+    removeTestDirectory(dir);
     puts("OK  ASI et téléphone, Schafter S déjà sortie à pied, protection, livraison bloquée puis rangement proposé.");
 }
 void bagListTest(const fs::path& dir) {
@@ -539,9 +750,9 @@ void bagListTest(const fs::path& dir) {
     assert(m.drawn == 0 && std::string_view(m.imagePath) == "game-preview:v/83d3cbf4ffa1291a");
     assert(strstr(m.screen, "Manana (1977) - 1 sac dans le coffre"));
     for (int i = 0; i < 3; ++i) frame(VK_UP);
-    frame(VK_LEFT);
+    for (int page = 0; page < 9; ++page) frame(VK_RIGHT);
     assert(strstr(m.screen, "100\nManana (1977) - 2 sacs dans le coffre"));
-    frame(VK_RIGHT);
+    for (int page = 0; page < 9; ++page) frame(VK_LEFT);
     initial();
     frame('O');
     frame(VK_RIGHT);
@@ -598,10 +809,10 @@ void bagListTest(const fs::path& dir) {
                       "coffre-1.glc.bak", "coffre-2.glc", "coffre-3.glc", "coffre-4.glc", "coffre-5.glc", "coffre-6.glc",
                       "coffre-6.glc.bak", "coffre-7.glc", "coffre-8.txt", "coffre-9.glc", "coffre-100.glc"})
         fs::remove(data / file);
-    fs::remove(data);
+    removeTestDirectory(data);
     assert(!fs::exists(dir / "Kerosene"));
     fs::remove(asi);
-    fs::remove(dir);
+    removeTestDirectory(dir);
     puts("OK  Liste des sacs, fichiers vérifiés, 100e fiche, langues, rangement et redémarrage sans livraison.");
 }
 
@@ -627,6 +838,8 @@ void features(const fs::path& dir) {
     frame(VK_GAMEPAD_X);
     assert(strstr(m.screen, "Enregistrement immersif") && strstr(m.screen, "Désactivé"));
     assert(strstr(m.screen, "Retirer les véhicules vendus"));
+    frame(VK_UP);
+    assert(strstr(m.screen, "Détails de débogage"));
     frame(VK_UP);
     assert(strstr(m.screen, "Une vente efface la fiche et son butin."));
     frame(VK_RIGHT);
@@ -765,13 +978,13 @@ void features(const fs::path& dir) {
     stop();
     assert(!m.swapped);
     for (auto file : {"options.ini", "vehicules.gl", "vehicules.gl.bak"}) fs::remove(data / file);
-    fs::remove(data);
+    removeTestDirectory(data);
     fs::remove(folder / "carslots.ztd");
-    fs::remove(folder);
-    fs::remove(folder.parent_path());
-    fs::remove(dir / "loose");
+    removeTestDirectory(folder);
+    removeTestDirectory(folder.parent_path());
+    removeTestDirectory(dir / "loose");
     fs::remove(asi);
-    fs::remove(dir);
+    removeTestDirectory(dir);
     puts("OK  Solde exact, fonds insuffisants, changement de modèle, annulation, refus, débit unique,");
     puts("    remboursement sur erreur disque, remplacement, suppression, forfait 6 000 $, X et mode gratuit.");
 }
@@ -807,10 +1020,10 @@ void integration(const fs::path& dir) {
     assert(!m.locked && strstr(m.screen, "Car Slots"));
     poll(select, launch);
     frame(VK_GAMEPAD_A);
-    assert(m.locked && strstr(m.screen, "Page 1 / 10") && strstr(m.screen, "Car Slots"));
+    assert(m.locked && strstr(m.screen, "Page 1 / 20") && strstr(m.screen, "Car Slots"));
     Sleep(270);
     frame(VK_GAMEPAD_DPAD_LEFT);
-    assert(strstr(m.screen, "Page 10 / 10"));
+    assert(strstr(m.screen, "Page 20 / 20"));
     frame(VK_GAMEPAD_DPAD_RIGHT);
     frame(VK_GAMEPAD_A);
     assert(strstr(m.message, "volant"));
@@ -858,7 +1071,7 @@ void integration(const fs::path& dir) {
     frame(VK_GAMEPAD_A);
     Sleep(85);
     frame();
-    assert(!m.caption && m.locked && strstr(m.screen, "Page 1 / 10"));
+    assert(!m.caption && m.locked && strstr(m.screen, "Page 1 / 20"));
     assert(m.tileSwap && !m.tileDraws);
     stop();
 
@@ -911,9 +1124,9 @@ void integration(const fs::path& dir) {
     assert(!m.locked);
     Sleep(125);
     frame();
-    assert(m.locked && strstr(m.screen, "Page 1 / 10"));
+    assert(m.locked && strstr(m.screen, "Page 1 / 20"));
     frame(VK_GAMEPAD_A);
-    assert(strstr(m.screen, "Page 1 / 10"));
+    assert(strstr(m.screen, "Page 1 / 20"));
     stop();
 
     start(asi, false);
@@ -969,7 +1182,7 @@ void integration(const fs::path& dir) {
     assert(std::abs(m.pos.z - 35.90f) < 0.001f && m.pos.y == 28);
     assert(!m.wakes && m.requestsForGround == 2);
     assert(!m.tracker && m.owned && m.clean);
-    assert(m.visible && m.installed == 2 && strstr(m.message, "3/3"));
+    assert(m.visible && m.installed == 2 && strstr(m.message, "Véhicule livré") && !strstr(m.message, "3/3"));
     m.official = true;
     call();
     assert(strstr(m.screen, "Enregistré par le jeu") && !strstr(m.screen, "Faire venir"));
@@ -1074,7 +1287,7 @@ void integration(const fs::path& dir) {
     call();
     frames();
     assert(m.spawns == 3 && std::abs(m.pos.z - 31.10f) < 0.001f && !m.tracker);
-    assert(strstr(m.message, "Copie #2"));
+    assert(strstr(m.message, "Véhicule livré") && !strstr(m.message, "Copie #2"));
     assert(m.modPart == 0x105);
     m.inCar = m.playerInCopy = true;
     m.speed = 8;
@@ -1090,12 +1303,13 @@ void integration(const fs::path& dir) {
     // Si la référence ne correspond plus, revenir à la liste avant la confirmation.
     m.spawned = 17;
     frame(VK_RETURN);
-    assert(m.deleteCalls == 2 && strstr(m.message, "plus disponible") && strstr(m.screen, "Page 1 / 10"));
+    assert(m.deleteCalls == 2 && strstr(m.message, "plus disponible") && strstr(m.screen, "Page 1 / 20"));
     frame(VK_RETURN);
     frame(VK_DOWN);
     frame(VK_RETURN);
     frame(VK_RETURN); // Annuler par défaut
-    frame(VK_DOWN);
+    frame(VK_UP);
+    frame(VK_UP);
     frame(VK_RETURN);
     assert(strstr(m.screen, "Effacer"));
     frame(VK_GAMEPAD_B);
@@ -1136,7 +1350,7 @@ void integration(const fs::path& dir) {
     m.highProbeOnly = true;
     call();
     frames();
-    assert(strstr(m.message, "2/3") && m.pos.y == 32 && m.probes == 4);
+    assert(strstr(m.message, "pièces manquent") && !strstr(m.message, "2/3") && m.pos.y == 32 && m.probes == 4);
     assert(m.trackerRemovals == 1 && !m.tracker);
     m.tracker = 0x6CFDDD3E;
     Sleep(1550);
@@ -1232,18 +1446,21 @@ void integration(const fs::path& dir) {
     features(dir / "features");
     bagListTest(dir / "bag-list");
     parkedListTest(dir / "parked-list");
+    suspectPreviewTest(dir / "suspect-preview");
+    favoritesMenuTest(dir / "favorites");
     assert(ConvertFiberToThread());
     puts("OK  Remplacement confirmé, pièces manquantes, déchargement pendant un appel.");
 }
 } // namespace
 
-int main() {
+int main() try {
     SetConsoleOutputCP(CP_UTF8);
     auto dir = fs::absolute(L".build/sim") / ("trial-" + std::to_string(GetCurrentProcessId())
                                                + "-" + std::to_string(GetTickCount64()));
     assert(fs::create_directory(dir));
     catalogTest();
     storageTest(dir / L"test-disque");
+    organizationTest(dir / L"test-organisation");
     trunktest::run(dir / L"test-coffre");
     restoretest::run(dir / L"test-restauration");
     restoretest::storedVehicleTest(dir / L"test-alerte-coffre");
@@ -1262,10 +1479,13 @@ int main() {
     for (auto sub : {L"GarageLibre", L"test-disque", L"test-rappel", L"test-atelier"}) {
         fs::remove(dir / sub / L"vehicules.gl");
         fs::remove(dir / sub / L"vehicules.gl.bak");
-        fs::remove(dir / sub);
+        removeTestDirectory(dir / sub);
     }
     assert(!fs::exists(dir / L"Kerosene"));
     fs::remove(dir / L"GarageLibre.asi");
-    fs::remove(dir);
+    removeTestDirectory(dir);
     puts("Tous les tests hors jeu ont réussi.");
+} catch (const std::exception& error) {
+    std::fprintf(stderr, "Erreur pendant les tests : %s\n", error.what());
+    return 1;
 }

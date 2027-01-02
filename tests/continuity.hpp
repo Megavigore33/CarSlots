@@ -308,7 +308,7 @@ inline void parkingTest(const fs::path& dir) {
     fs::remove(dir / "parking.glp");
     fs::remove(dir / "vehicules.gl");
     fs::remove(dir / "vehicules.gl.bak");
-    fs::remove(dir);
+    removeTestDirectory(dir);
     puts("OK  Parking, nouvelle référence, plaque, étage, ambiguïté, protection et rangement.");
 }
 
@@ -386,7 +386,7 @@ inline void stowTest(const fs::path& dir) {
     fs::remove(dir / "parking.glp");
     fs::remove(dir / "vehicules.gl.bak");
     fs::remove(dir / "vehicules.gl");
-    fs::remove(dir);
+    removeTestDirectory(dir);
     puts("OK  Deux exemplaires, rangement avec coffre rétabli, référence réservée, limites et protections.");
 }
 
@@ -473,7 +473,7 @@ inline void temporaryTest(const fs::path& dir) {
     assert(store[0] == record && strstr(m.message, t(T::Gone)));
     fs::remove(dir / "vehicules.gl");
     fs::remove(dir / "vehicules.gl.bak");
-    fs::remove(dir);
+    removeTestDirectory(dir);
     puts("OK  Statut temporaire, garage prioritaire, rappel immédiat, coffre et disparition.");
 }
 
@@ -578,7 +578,7 @@ inline void menuWarningTest(const fs::path& dir) {
     begin(); message(); step(540);
     assert(m.menuWrites == expected && m.padTaps == 2 && !presses && m.charges == 0);
     fs::remove(dir / "vehicules.gl");
-    fs::remove(dir);
+    removeTestDirectory(dir);
     puts("OK  Avertissement intégré de l'atelier, commande unique, refus et interruptions.");
 }
 
@@ -705,7 +705,7 @@ inline void shopTest(const fs::path& dir) {
     fromDisk.open(dir);
     assert(fromDisk.canWrite() && !fromDisk.used());
     for (auto f : {"vehicules.gl","vehicules.gl.bak","options.ini"}) fs::remove(dir / f);
-    fs::remove(dir);
+    removeTestDirectory(dir);
     puts("OK  Atelier ciblé, vente désactivée, annulation, disparition, vente Pay 'n' Spray et PNJ.");
 }
 } // namespace continuity

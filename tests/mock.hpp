@@ -34,7 +34,8 @@ struct Mock {
     bool inCar = false, passenger = false, full = false, loaded = true, failSpawn = false;
     bool active = true, allowPhone = true, unreadable = false, refusedPart = false;
     bool visible = false, locked = false;
-    bool blockX = false;
+    bool blockX = false, blockY = false;
+    int disabledY = 0;
     int disabledX = 0;
     bool noGround = false, highProbeOnly = false, driver = false, rider = false, attached = false;
     bool inside = false, deleted = false, refuseDelete = false, owned = false, clean = false;

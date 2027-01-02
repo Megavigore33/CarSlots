@@ -185,8 +185,8 @@ inline void runTests(const fs::path& root) {
     restart.shutdown();
     fs::remove(pending);
     for (auto file : {"options.ini", "vehicules.gl", "vehicules.gl.bak"}) fs::remove(folder / file);
-    fs::remove(folder);
-    fs::remove(root);
+    removeTestDirectory(folder);
+    removeTestDirectory(root);
     m = Mock{};
     puts("OK  BuckMe, choix du compte, 28 300 $, fonds exacts, plusieurs piles, refus partiel,");
     puts("    débit différé, forfait 6 000 $, remboursement, verrou et protection contre le double débit.");

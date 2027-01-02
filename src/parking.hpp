@@ -88,7 +88,7 @@ struct Parking {
         path = dir / L"parking.glp";
         const auto state = Store::read(path, original);
         if (state == Store::Read::missing) return true;
-        if (state != Store::Read::ok || original.size() > 8192) return false;
+        if (state != Store::Read::ok || original.size() > 128 * capacity) return false;
         std::istringstream stream(original);
         std::string line;
         if (!std::getline(stream, line)) return false;

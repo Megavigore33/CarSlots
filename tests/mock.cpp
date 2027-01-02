@@ -38,7 +38,7 @@ VH_API void scriptWait(DWORD) {
 }
 VH_API void keyboardHandlerRegister(KeyboardHandler fn) { m.keyboard = fn; }
 VH_API void keyboardHandlerUnregister(KeyboardHandler) { m.keyboard = nullptr; }
-VH_API void blockGameKey(int vk) { if (vk == VK_GAMEPAD_X) m.blockX = true; }
+VH_API void blockGameKey(int vk) { if (vk == VK_GAMEPAD_X) m.blockX = true; if (vk == VK_GAMEPAD_Y) m.blockY = true; }
 VH_API void blockGameInput(uint32_t) { m.locked = true; }
 VH_API BOOL gameInView() { return m.inView; }
 VH_API BOOL getPadState(VhPad* state) { state->buttons = m.padButtons; return m.connected; }
@@ -347,6 +347,10 @@ VH_API uint64_t* nativeCall() {
         break;
     case 0xF863094301664992ull:
         assert(n == 3 && (args[0] == 0 || args[0] == 2) && args[2] == 1);
+        if (args[1] == 0x7C0162C0u || args[1] == 0xCEFD9220u) {
+            m.disabledY |= (args[1] == 0x7C0162C0u ? 1 : 2) << int(args[0]);
+            break;
+        }
         assert(args[1] == 0xFBD7B3E6u || args[1] == 0x6DB8C62Fu);
         m.disabledX |= (args[1] == 0xFBD7B3E6u ? 1 : 2) << int(args[0]);
         break;

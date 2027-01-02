@@ -22,7 +22,7 @@ inline int gameLanguage() {
 struct Settings {
     fs::path file;
     int selection = -1;
-    bool immersive = false, removeSold = false;
+    bool immersive = false, removeSold = false, debug = false;
     void apply() const { language = selection < 0 ? gameLanguage() : selection; }
     void open(const fs::path& dir) {
         file = dir / L"options.ini";
@@ -31,6 +31,7 @@ struct Settings {
         while (std::getline(in, line)) {
             if (line == "immersive=1") immersive = true;
             if (line == "removeSold=1") removeSold = true;
+            if (line == "debugNotifications=1") debug = true;
             if (line.starts_with("language=")) {
                 for (int i = 0; i < languageCount; ++i)
                     if (line.substr(9) == locales[i]) selection = i;
@@ -38,15 +39,17 @@ struct Settings {
         }
         apply();
     }
-    bool change(int lang, bool paid, bool sales) {
+    bool change(int lang, bool paid, bool sales, bool details = false) {
         if (lang < -1 || lang >= languageCount) return false;
         const std::string bytes = std::string("language=") + (lang < 0 ? "auto" : locales[lang])
                                 + "\nimmersive=" + (paid ? "1" : "0")
-                                + "\nremoveSold=" + (sales ? "1" : "0") + "\n";
+                                + "\nremoveSold=" + (sales ? "1" : "0")
+                                + "\ndebugNotifications=" + (details ? "1" : "0") + "\n";
         if (!Store::atomicWrite(file, bytes)) return false;
         selection = lang;
         immersive = paid;
         removeSold = sales;
+        debug = details;
         apply();
         return true;
     }

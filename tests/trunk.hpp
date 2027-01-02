@@ -188,7 +188,7 @@ inline void run(const fs::path& dir) {
     fs::remove(report);
     fs::remove(dir / "vehicules.gl.bak");
     fs::remove(dir / "vehicules.gl");
-    fs::remove(dir);
+    removeTestDirectory(dir);
     puts("OK  Inventaire lié, sac imbriqué, refus si changement, déplacement sans recréation ni doublon.");
 }
 } // namespace trunktest
