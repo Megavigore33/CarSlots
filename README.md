@@ -4,6 +4,16 @@
 
 **[English](#english) · [Français](#français)**
 
+<p align="center">
+  <a href="https://www.youtube.com/watch?v=upO1GQoPveo">
+    <img src="assets/Car-Slots-1.3.0-YouTube.png" width="800" alt="Car Slots 1.3.0 — Watch the demo / Voir la démo">
+  </a>
+</p>
+
+<p align="center">
+  <a href="https://www.youtube.com/watch?v=upO1GQoPveo">▶ Watch on YouTube · Voir sur YouTube</a>
+</p>
+
 [GitHub release notes / Notes de version sur GitHub][release]
 
 ## English
