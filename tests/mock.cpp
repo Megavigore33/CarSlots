@@ -50,7 +50,13 @@ VH_API int getHookFeature(const char*) { return 1; }
 VH_API void logLine(const char* line) { puts(line); }
 VH_API void showNotification(const char* line) { strcpy_s(m.message, line); }
 VH_API float getTextWidth(const char* text, float size) { return float(strlen(text)) * size * 0.29f; }
-VH_API void drawText(const char* line, float, float, float, uint32_t, int) {
+VH_API void drawText(const char* line, float x, float y, float size, uint32_t, int) {
+    if (m.recording && m.phoneApp) {
+        assert(x > 0 && x < 1 && y > 0 && size > 0 && y + size < 1);
+        strcat_s(m.appText, line);
+        strcat_s(m.appText, "\n");
+        return;
+    }
     if (m.recording) {
         assert(!strcmp(line, "Car Slots"));
         m.named = true;
@@ -59,7 +65,14 @@ VH_API void drawText(const char* line, float, float, float, uint32_t, int) {
     strcat_s(m.screen, line);
     strcat_s(m.screen, "\n");
 }
-VH_API void drawRect(float, float, float, float, uint32_t) {}
+VH_API void drawRect(float x, float y, float w, float h, uint32_t color) {
+    if (!m.recording) return;
+    if (w == 1 && h == 1) {
+        assert(x == 0 && y == 0 && (color & 0xFF) == 255);
+        m.phoneApp = true;
+    }
+    assert(x >= 0 && y >= 0 && x + w <= 1 && y + h <= 1);
+}
 VH_API int createTexture(const char* path) {
     strcpy_s(m.imagePath, path);
     ++m.requests;
@@ -84,6 +97,15 @@ VH_API int textureSwapAdd(const char* file, uint64_t offset, uint32_t stored, ui
 VH_API int textureSwapReads(int swap) { assert(swap == m.tileSwap); return 1; }
 VH_API BOOL textureSwapRemove(int swap) { assert(swap == m.tileSwap); m.tileSwap = 0; return TRUE; }
 VH_API void drawImage(int texture, float x, float y, float w, float h, float opacity) {
+    if (m.recording && m.phoneApp) {
+        assert(x >= 0 && y >= 0 && w > 0 && h > 0 && x + w <= 1 && y + h <= 1 && opacity == 1);
+        if (texture == 235) assert(w == 2 * h);
+        else {
+            assert(m.appPicture == -1 && texture >= 0 && (w == 4 * h || w == 2 * h));
+            m.appPicture = texture;
+        }
+        return;
+    }
     if (m.recording) {
         assert(texture == 235 && w == 78.f / 512 && h == 78.f / 1024 && opacity == 1);
         m.tileX = (x + w / 2) * 512;
@@ -153,6 +175,10 @@ VH_API int phoneHomeApps(uint32_t* ids, int cap) {
 }
 VH_API int layerBegin(int layer) {
     assert(!m.recording && (m.layers ? layer == 73 : layer == 0));
+    if (m.refuseLayer) return -1;
+    m.phoneApp = false;
+    m.appText[0] = 0;
+    m.appPicture = -1;
     m.recording = true;
     m.named = false;
     m.tileX = m.tileY = -1;
@@ -160,7 +186,7 @@ VH_API int layerBegin(int layer) {
     return 73;
 }
 VH_API void layerEnd() {
-    assert(m.recording && (m.named || m.tileX >= 0));
+    assert(m.recording && (m.named || m.tileX >= 0 || (m.phoneApp && strstr(m.appText, "Car Slots"))));
     m.recording = false;
 }
 VH_API BOOL phoneScreenShow(int layer) {

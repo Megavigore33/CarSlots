@@ -21,7 +21,9 @@ struct Mock {
     uint32_t version = 1794606036, tile = 0;
     int shown = 1, caption = 0, layers = 0;
     bool phoneTask = true, phoneOpen = false, recording = false, named = false, refuseCaption = false;
-    bool noDirectStorage = false;
+    bool noDirectStorage = false, phoneApp = false, refuseLayer = false;
+    char appText[4096]{};
+    int appPicture = -1;
     int stockApps = 14, tileDraws = 0, extraParts = 0;
     float tileX = -1, tileY = -1;
     int lang = 1, charges = 0, refunds = 0, reads = 0;

@@ -29,7 +29,7 @@ enum class T {
     CargoSaved, CargoReady, CargoWait, CargoError, CargoRisk, Parked,
     Favorites, AllCars, AddFavorite, RemoveFavorite, PickFavorite, AlreadyFavorite, FavoritesFull,
     Move, Swap, Debug, DebugHint, DeliveredShort, Partial, ReturnedShort, TimeoutShort,
-    TrackerShort, CheckTrackerShort, BareShort, OccupantsShort, Pictures, PictureHint, Photo, Developing, PhotoFallback, Count
+    TrackerShort, CheckTrackerShort, BareShort, OccupantsShort, Pictures, PictureHint, Photo, Developing, PhotoFallback, ImmersiveApp, AppHint, Count
 };
 inline constexpr const char* translations[][languageCount] = {
     { // Options
@@ -2071,6 +2071,36 @@ inline constexpr const char* translations[][languageCount] = {
         "撮影不可 · カタログ",
         "FOTO NO DISPONIBLE · CATÁLOGO",
         "无法拍摄 · 目录"
+    },
+    { // ImmersiveApp
+        "Immersive app",
+        "Application immersive",
+        "Immersive App",
+        "App immersiva",
+        "Aplicación inmersiva",
+        "Aplicativo imersivo",
+        "Aplikacja na telefonie",
+        "Приложение на телефоне",
+        "몰입형 앱",
+        "沉浸式應用程式",
+        "没入型アプリ",
+        "Aplicación inmersiva",
+        "沉浸式应用"
+    },
+    { // AppHint
+        "Show Car Slots on the phone. End opens the classic menu.",
+        "Affiche Car Slots sur le téléphone. Fin ouvre le menu classique.",
+        "Car Slots auf dem Handy anzeigen. Ende öffnet das klassische Menü.",
+        "Mostra Car Slots sul telefono. Fine apre il menu classico.",
+        "Muestra Car Slots en el móvil. Fin abre el menú clásico.",
+        "Exibe Car Slots no celular. End abre o menu clássico.",
+        "Wyświetl Car Slots na telefonie. End otwiera klasyczne menu.",
+        "Показывать Car Slots на телефоне. End открывает обычное меню.",
+        "휴대폰에 Car Slots를 표시합니다. End 키로 기본 메뉴를 엽니다.",
+        "在手機上顯示 Car Slots。按 End 開啟傳統選單。",
+        "スマホに Car Slots を表示。End キーで従来のメニューを開きます。",
+        "Muestra Car Slots en el celular. Fin abre el menú clásico.",
+        "在手机上显示 Car Slots。按 End 打开经典菜单。"
     },
 };
 static_assert(sizeof(translations) / sizeof(*translations) == unsigned(T::Count));

@@ -78,8 +78,14 @@ public:
         suppliedGameDir.clear();
     }
     void close() { model = 0; personal.close(); }
-    void draw(uint64_t selected, const Names& names, uint64_t now, int id = -1) {
-        if (!selected) return close();
+    struct Image {
+        int handle = -1;
+        bool square = false;
+        T caption = T::Preview;
+    };
+    // Résoudre une seule fois par image, avant de commencer une couche téléphone.
+    Image update(uint64_t selected, const Names& names, uint64_t now, int id) {
+        if (!selected) { close(); return {}; }
         if (selected != model) {
             model = selected;
             square = false;
@@ -92,6 +98,17 @@ public:
         }
         const int photo = personal.get(id, now);
         if (photo < 0) load(now);
+        auto caption = T::Preview;
+        if (photo >= 0) caption = T::Photo;
+        else if (photos::jobs.enabled && id >= 0 && id < capacity) {
+            if (photos::jobs.running == id || photos::jobs.next == id) caption = T::Developing;
+            else if (photos::jobs.unavailable || photos::jobs.retry[id] > now) caption = T::PhotoFallback;
+        }
+        return {photo >= 0 ? photo : texture, photo < 0 && square, caption};
+    }
+    void draw(const Names& names, const Image& image) const {
+        if (!model) return;
+        const auto caption = image.caption;
         constexpr float x = 0.387f, w = 0.241f;
         drawRect(x, 0.120f, w, 0.319f, 0x102124FA);
         drawRect(x, 0.120f, w, 0.005f, 0x80F3CBFF);
@@ -99,22 +116,14 @@ public:
         const float width = getTextWidth(name.c_str(), 0.024f);
         const float size = width > w - 0.03f ? 0.024f * (w - 0.03f) / width : 0.024f;
         drawText(name.c_str(), x + 0.015f, 0.142f, size, 0xF5FAF8FF, 0);
-        auto caption = T::Preview;
-        if (photo >= 0) caption = T::Photo;
-        else if (photos::jobs.enabled && id >= 0 && id < capacity) {
-            if (photos::jobs.running == id || photos::jobs.next == id) caption = T::Developing;
-            else if (photos::jobs.unavailable || photos::jobs.retry[id] > now) caption = T::PhotoFallback;
-        }
         const float textWidth = getTextWidth(t(caption),0.015f);
         const float textSize = textWidth > w - 0.03f ? 0.015f * (w - 0.03f) / textWidth : 0.015f;
         drawText(t(caption), x + 0.015f, 0.18f, textSize, 0xACC1C3FF, 0);
-        if (photo >= 0) {
-            drawImage(photo, x + (w - 0.215f) * 0.5f, 0.207f, 0.215f, 0.f, 1.f);
-        } else if (texture >= 0) {
-            const float imageWidth = square ? 0.119f : 0.215f;
-            drawImage(texture, x + (w - imageWidth) * 0.5f, 0.207f, imageWidth, 0.f, 1.f);
+        if (image.handle >= 0) {
+            const float imageWidth = image.square ? 0.119f : 0.215f;
+            drawImage(image.handle, x + (w - imageWidth) * 0.5f, 0.207f, imageWidth, 0.f, 1.f);
         } else {
-            drawText(texture == -2 ? t(T::Loading) : t(T::NoPreview),
+            drawText(image.handle == -2 ? t(T::Loading) : t(T::NoPreview),
                      x + w * 0.5f, 0.292f, 0.020f, 0xACC1C3FF, 1);
         }
     }

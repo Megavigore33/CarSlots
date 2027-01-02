@@ -515,6 +515,125 @@ void organizationTest(const fs::path& dir) {
     puts("OK  Organisation, conversion 100 vers 200, ordre indépendant, limite de 50, secours et conflits.");
 }
 
+void immersiveAppTest(const fs::path& dir) {
+    const auto asi = dir / "GarageLibre.asi", data = dir / "GarageLibre", folder = data / "photos";
+    fs::create_directory(dir);
+    fs::copy_file(".build/sim/GarageLibre.asi", asi);
+    Store fleet;
+    fleet.open(data);
+    assert(fleet.update(0, saved) && fleet.setFavorite(0, true));
+    assert(photos::save(folder, 0, saved, photos::Pixels(512*256, 0xFF002244)));
+    auto keys = [](std::initializer_list<DWORD> list) { for (auto k : list) frame(k); };
+    auto openApp = [] {
+        m.phoneOpen = true;
+        poll(phone::focus, m.tile);
+        poll(phone::selectItem, phone::launch);
+        frame(VK_GAMEPAD_A);
+        assert(m.locked);
+    };
+    auto onPhone = [](const char* text) {
+        assert(m.locked && m.caption && m.phoneApp && m.layers == 1 && !m.recording);
+        assert(!*m.screen && m.drawn == -1 && strstr(m.appText, text));
+    };
+    start(asi, true, build, 0x002100, true);
+    openApp();
+    assert(strstr(m.screen, "Page 1 / 20") && !m.phoneApp);
+    Sleep(270);
+    keys({'O', VK_UP, VK_UP, VK_RETURN});
+    onPhone("Application immersive");
+    assert(m.blockX && m.blockY);
+    frame(VK_BACK);
+    onPhone("★ Buffalo (2007)");
+    assert(m.appPicture == 0);
+    frame(VK_GAMEPAD_Y);
+    onPhone("Page 1 / 5");
+    frame(VK_LEFT);
+    onPhone("Page 5 / 5");
+    assert(m.appPicture == -1);
+    keys({VK_BACK, VK_GAMEPAD_X, VK_UP, VK_UP, VK_UP, VK_RIGHT, VK_BACK});
+    onPhone("VÉHICULE ENREGISTRÉ");
+    assert(m.appPicture == 236);
+    frame(VK_DOWN);
+    assert(m.appPicture == -1);
+    frame(VK_UP);
+    assert(m.appPicture != 236);
+    frame();
+    assert(m.appPicture == 236); // Pas d’attente de rafraîchissement après la mise à jour.
+    keys({VK_RETURN, VK_DOWN, VK_DOWN, VK_RETURN, VK_RIGHT});
+    onPhone("Page 2 / 20");
+    keys({VK_BACK, VK_RETURN, VK_UP, VK_RETURN});
+    onPhone("Effacer");
+    frame(VK_DOWN);
+    m.phoneOpen = false;
+    frame(VK_RETURN); // L'écran a disparu juste avant la confirmation.
+    Sleep(270);
+    frame();
+    assert(!m.caption && !m.locked && !m.charges && !m.spawns);
+    fleet.open(data);
+    assert(fleet[0] == saved);
+    Settings prefs;
+    prefs.open(data);
+    assert(prefs.immersiveApp && prefs.pictures && !prefs.immersive && !prefs.debug);
+    frame(VK_END);
+    assert(strstr(m.screen, "Page 1 / 20") && m.drawn != 236 && !m.caption);
+    frame(); // La texture réutilisée devient lisible à l’image suivante.
+    assert(m.drawn == 236 && !m.caption);
+    stop();
+
+    start(asi, true, build, 0x002100, true);
+    m.phoneOpen = true;
+    poll(phone::focus, m.tile);
+    frame();
+    Sleep(165);
+    frame(VK_GAMEPAD_A); // Ouverture de secours sans événement de sélection.
+    Sleep(85);
+    frame();
+    onPhone("VÉHICULE ENREGISTRÉ");
+    Sleep(270);
+    keys({'O', VK_UP, VK_UP, VK_LEFT});
+    assert(!m.caption && strstr(m.screen, "Application immersive"));
+    frame(VK_RIGHT);
+    onPhone("Application immersive");
+    keys({VK_BACK, VK_GAMEPAD_B});
+    assert(!m.caption && !m.locked);
+    frame();
+    assert(m.caption && !m.phoneApp && m.tileX == 308);
+    stop();
+
+    assert(prefs.change(-1, true, false, false, false, true));
+    start(asi, true, build, 0x002100);
+    openApp();
+    onPhone("Page 1 / 20");
+    Sleep(270);
+    m.inCar = true;
+    keys({VK_DOWN, VK_RETURN});
+    onPhone("Payer");
+    keys({VK_RETURN, 'O'});
+    for (int i = 0; i < languageCount; ++i) {
+        frame(VK_RIGHT);
+        onPhone(translations[unsigned(T::ImmersiveApp)][i]);
+    }
+    frame(VK_RIGHT); // Retour au choix automatique avant les essais de repli.
+    onPhone("Application immersive");
+    assert(!m.charges);
+    stop(); // Déchargement pendant le rendu.
+    for (int failure = 0; failure < 3; ++failure) {
+        start(asi, true, build, failure == 0 ? 0x000D00 : 0x002100);
+        m.refuseLayer = failure == 1;
+        m.refuseCaption = failure == 2;
+        openApp();
+        assert(!m.caption && strstr(m.screen, "Page 1 / 20"));
+        stop();
+    }
+    fs::remove(photos::file(folder, 0));
+    removeTestDirectory(folder);
+    for (auto file : {"options.ini", "vehicules.gl", "vehicules.gl.bak"}) fs::remove(data / file);
+    removeTestDirectory(data);
+    fs::remove(asi);
+    removeTestDirectory(dir);
+    puts("OK  Immersion 1.3.0 : bascule, photos, commandes, paiement, fermeture, restauration de la tuile et repli.");
+}
+
 void picturesTest(const fs::path& dir) {
     const auto asi = dir / "GarageLibre.asi", data = dir / "GarageLibre", folder = data / "photos";
     fs::create_directory(dir);
@@ -539,7 +658,7 @@ void picturesTest(const fs::path& dir) {
     start(asi);
     frame(VK_END);
     assert(m.drawn==0 && !m.photoPixel);
-    frame('O'); frame(VK_UP); frame(VK_RIGHT); frame(VK_BACK);
+    frame('O'); frame(VK_UP); frame(VK_UP); frame(VK_UP); frame(VK_RIGHT); frame(VK_BACK);
     assert(m.drawn==236 && m.photoPixel==red[0] && strstr(m.screen,"VÉHICULE ENREGISTRÉ"));
     frame(VK_DOWN);
     assert(m.drawn!=236); // Never show an old texture while an update is pending.
@@ -552,7 +671,7 @@ void picturesTest(const fs::path& dir) {
     start(asi);
     frame(VK_END);
     assert(m.drawn==236 && m.photoPixel==blue[0]);
-    frame('O'); frame(VK_UP); frame(VK_LEFT); frame(VK_BACK);
+    frame('O'); frame(VK_UP); frame(VK_UP); frame(VK_UP); frame(VK_LEFT); frame(VK_BACK);
     assert(m.drawn==0);
     stop();
     assert(fleet.update(1,saved));
@@ -562,7 +681,7 @@ void picturesTest(const fs::path& dir) {
     assert(Store::atomicWrite(photos::file(folder,0),bytes));
     assert(!photos::load(folder,0,saved,out));
     start(asi);
-    frame(VK_END); frame('O'); frame(VK_UP); frame(VK_RIGHT); frame(VK_BACK);
+    frame(VK_END); frame('O'); frame(VK_UP); frame(VK_UP); frame(VK_UP); frame(VK_RIGHT); frame(VK_BACK);
     assert(m.drawn==0 && !m.photoPixel);
     frame(VK_DOWN);
     assert(m.drawn==0 && !m.photoPixel);
@@ -611,7 +730,7 @@ void favoritesMenuTest(const fs::path& dir) {
     assert(strstr(m.screen, "14\n★ Buffalo") && strstr(m.screen, "Page 2 / 20"));
     keys({VK_RETURN, VK_DOWN, VK_DOWN, VK_RETURN, VK_RIGHT, VK_RETURN});
     assert(strstr(m.screen, "24\n★ Buffalo") && cargo.unchanged());
-    keys({'O', VK_UP, VK_UP, VK_RIGHT, VK_BACK, VK_END});
+    keys({'O', VK_UP, VK_RIGHT, VK_BACK, VK_END});
     stop();
     fleet.open(data);
     assert(fleet.atPosition(5) == 13 && fleet.atPosition(23) == 5 && fleet.atPosition(41, true) == 13);
@@ -644,7 +763,7 @@ void favoritesMenuTest(const fs::path& dir) {
     assert(!m.locked && strstr(m.message, "200"));
     keys({VK_END, VK_GAMEPAD_Y, VK_UP, VK_RETURN, VK_RETURN});
     assert(strstr(m.screen, "50\nBuffalo (2007)\nSorti") && strstr(m.screen, "Page 5 / 5"));
-    keys({VK_GAMEPAD_Y, 'O', VK_UP, VK_UP, VK_LEFT, VK_BACK});
+    keys({VK_GAMEPAD_Y, 'O', VK_UP, VK_LEFT, VK_BACK});
     assert(strstr(m.screen, "200\n★ Buffalo (2007)\nSorti") && !m.charges);
     stop();
     fleet.open(data);
@@ -900,9 +1019,11 @@ void features(const fs::path& dir) {
     assert(strstr(m.screen, "Enregistrement immersif") && strstr(m.screen, "Désactivé"));
     assert(strstr(m.screen, "Retirer les véhicules vendus"));
     frame(VK_UP);
-    assert(strstr(m.screen, "Aperçus personnalisés"));
+    assert(strstr(m.screen, "Détails de débogage") && strstr(m.screen, "Afficher les identifiants"));
     frame(VK_UP);
-    assert(strstr(m.screen, "Détails de débogage"));
+    assert(strstr(m.screen, "Application immersive") && strstr(m.screen, "Affiche Car Slots"));
+    frame(VK_UP);
+    assert(strstr(m.screen, "Aperçus personnalisés") && strstr(m.screen, "Affiche les pièces"));
     frame(VK_UP);
     assert(strstr(m.screen, "Une vente efface la fiche et son butin."));
     frame(VK_RIGHT);
@@ -1058,6 +1179,7 @@ void integration(const fs::path& dir) {
     assert(!fs::exists(dir / "Kerosene"));
     host = ConvertThreadToFiber(nullptr);
     assert(host);
+    immersiveAppTest(dir / "immersive");
     start(asi, true, 1234);
     assert(strstr(m.message, "1.0.2.1") && !m.watcher && !m.tile);
     stop();

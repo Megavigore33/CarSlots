@@ -199,7 +199,7 @@ struct Caption {
     void (*end)() = nullptr;
     void (*release)(int) = nullptr;
     int layer = 0, drawnSlot = -1;
-    bool visible = false, named = false, reported = false;
+    bool visible = false, named = false, reported = false, appShown = false;
 
     void init() {
         auto module = GetModuleHandleW(L"ViceHook.dll");
@@ -211,10 +211,34 @@ struct Caption {
         release = std::bit_cast<decltype(release)>(GetProcAddress(module, "layerFree"));
         if (open) open(); // Commence l'observation avant la première ouverture.
     }
+    // Une seule couche par plugin. Quand l'application prend la main, invalider
+    // le cache de la tuile pour que le prochain accueil retrouve son dessin.
+    template<class Paint>
+    bool displayApp(Paint paint) {
+        if (!show || !begin || !end || !release) return false;
+        const int recording = begin(layer);
+        if (recording <= 0) return display(false);
+        layer = recording;
+        try {
+            paint();
+        } catch (...) {
+            end();
+            throw;
+        }
+        end();
+        drawnSlot = -1;
+        named = false;
+        if (!visible) visible = show(layer) != FALSE;
+        appShown = visible;
+        return visible;
+    }
+    void hideApp() {
+        if (appShown) display(false);
+    }
     bool display(bool wanted, int logo = -1, int slot = -1) {
         if (!wanted && slot < 0) {
             if (visible) show(0);
-            visible = false;
+            appShown = visible = false;
             return false;
         }
         if (!show || !begin || !end || !release) return false;
@@ -264,7 +288,7 @@ struct Home {
     Grid grid;
     int lastShown = 0;
     uint64_t since = 0, pressedAt = 0;
-    bool sawScreen = false, sawPhone = false, hint = false;
+    bool sawScreen = false, sawPhone = false, hint = false, screen = false;
 
     Launch tick(uint64_t now, bool ready, bool accept, bool cancel, int logo = -1) {
         if (!enabled) return Launch::none;
@@ -283,7 +307,7 @@ struct Home {
             logLine(("[GarageLibre] focus Car Slots, accueil=" + std::to_string(shown)).c_str());
         }
         const bool drawIcon = logo >= 0 && grid.home();
-        const bool screen = (since || drawIcon) && caption.open && caption.open();
+        screen = (since || drawIcon || caption.appShown || !ready) && caption.open && caption.open();
         if (screen) sawScreen = true;
         const bool active = since && (screen || (!sawScreen &&
             PED::IS_PED_RUNNING_MOBILE_PHONE_TASK(PLAYER::PLAYER_PED_ID(), FALSE)));
@@ -309,7 +333,7 @@ struct Home {
         }
         if (result != Launch::none) pressedAt = 0;
         const bool stable = ready && !cancel && active && since && now - since >= 140 && result == Launch::none;
-        const bool named = caption.display(stable && screen, logo, screen && drawIcon ? grid.count : -1);
+        const bool named = !caption.appShown && caption.display(stable && screen, logo, screen && drawIcon ? grid.count : -1);
         hint = stable && !named;
         return result;
     }
