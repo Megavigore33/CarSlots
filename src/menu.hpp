@@ -150,7 +150,7 @@ class Menu {
         page = Page::list;
     }
     void optionsKey(Key key, int step) {
-        if (step) { choice = (choice + step + 4) % 4; return; }
+        if (step) { choice = (choice + step + 5) % 5; return; }
         if (key != Key::ok && key != Key::left && key != Key::right) return;
         int lang = settings.selection;
         bool paid = settings.immersive;
@@ -163,9 +163,10 @@ class Menu {
             if (!paid && (!registration.wallet.add || !registration.wallet.get)) return tell(t(T::NoWallet));
             paid = !paid;
         } else if (choice == 2) sales = !sales;
-        else debug = !debug;
-        if (!settings.change(lang, paid, sales, debug)) tell(t(T::OptionError));
+        else if (choice == 3) debug = !debug;
+        if (!settings.change(lang, paid, sales, debug, settings.pictures != (choice == 4))) tell(t(T::OptionError));
         delivery.copies.debug = settings.debug;
+        photos::jobs.enable(settings.pictures);
     }
     void paymentKey(Key key, int step) {
         auto& bill = registration;
@@ -329,31 +330,31 @@ class Menu {
     static std::string number(int n) { return n < 10 ? "0" + std::to_string(n) : std::to_string(n); }
 
     void drawOptions() const {
-        drawRect(x, 0.12f, w, 0.397f, dark);
+        drawRect(x, 0.12f, w, 0.443f, dark);
         drawRect(x, 0.12f, w, 0.005f, mint);
         title();
         label(t(T::Options), right, 0.149f, 0.021f, mint, 2, 0.13f);
         const auto lang = settings.selection < 0 ? std::string(t(T::Auto)) + " · " + languageNames[language]
                                                   : std::string(languageNames[language]);
-        constexpr T options[]{T::Language, T::Immersive, T::RemoveSold, T::Debug};
-        for (int i = 0; i < 4; ++i) {
+        constexpr T options[]{T::Language, T::Immersive, T::RemoveSold, T::Debug, T::Pictures};
+        for (int i = 0; i < 5; ++i) {
             float y = 0.207f + 0.046f * i;
             const bool active = choice == i;
             if (active) drawRect(x + 0.007f, y, w - 0.014f, 0.043f, mint);
             auto text = active ? ink : white;
             label(t(options[i]), left, y + 0.008f, 0.020f, text, 0, i ? 0.204f : 0.094f);
-            const bool on = i == 3 ? settings.debug : i == 2 ? settings.removeSold : settings.immersive;
+            const bool on = i == 4 ? settings.pictures : i == 3 ? settings.debug : i == 2 ? settings.removeSold : settings.immersive;
             label("‹  " + (i ? std::string(t(on ? T::On : T::Off)) : lang) + "  ›",
                   right, y + 0.008f, 0.020f, text, 2, i ? 0.079f : 0.185f);
         }
-        if (choice >= 2) label(t(choice == 3 ? T::DebugHint : T::SaleHint), left, 0.406f, 0.018f, muted);
+        if (choice >= 2) label(t(choice == 4 ? T::PictureHint : choice == 3 ? T::DebugHint : T::SaleHint), left, 0.452f, 0.018f, muted);
         else {
-            label(t(T::FeesHint), left, 0.406f, 0.018f, muted);
+            label(t(T::FeesHint), left, 0.452f, 0.018f, muted);
             label(registration.canBank() ? std::string(t(T::Cash)) + "  /  BuckMe" : t(T::CashOnly),
-                  left, 0.434f, 0.018f, muted);
+                  left, 0.480f, 0.018f, muted);
         }
         label("← →   " + std::string(t(T::Select)) + "       " + backKey() + "   " + t(T::Back),
-              left, 0.476f, 0.018f, mint);
+              left, 0.522f, 0.018f, mint);
     }
     static std::string backKey() { return pad ? "B" : t(T::Backspace); }
     static std::string okKey() { return pad ? "A" : t(T::Enter); }
@@ -487,6 +488,7 @@ public:
         log(delivery.copies.trunks.init() ? "coffre équipement disponible" : "coffre équipement indisponible");
         settings.open(mods / L"GarageLibre");
         delivery.copies.debug = settings.debug;
+        photos::jobs.enable(settings.pictures);
         registration.wallet = wallet;
         if (GetFileAttributesW((mods / L"GarageLibre" / L"vehicules.gl.buckme.pending").c_str()) != INVALID_FILE_ATTRIBUTES) {
             registration.uncertain();
@@ -496,11 +498,12 @@ public:
         const auto modelCount = names.load();
         delivery.copies.catalog = &names;
         preview.init(mods);
+        preview.personal.init(instance, mods / L"GarageLibre", store);
         const bool tile = phone::install();
         if (tile) home.caption.init();
         shops.init();
         icon.init(mods, instance);
-        log("Car Slots v1.1.0 langue=" + std::string(locales[language]) + " téléphone=" + std::string(tile ? "actif" : "indisponible")
+        log("Car Slots v1.2.0 langue=" + std::string(locales[language]) + " téléphone=" + std::string(tile ? "actif" : "indisponible")
             + " catalogue intégré=" + std::to_string(modelCount)
             + " emplacements=" + std::to_string(store.used()) + "/" + std::to_string(capacity));
         if (!store.canWrite()) tell(store.recovered ? t(T::Recovered)
@@ -508,6 +511,7 @@ public:
         else if (!tile) tell(t(T::NoPhone));
     }
     void shutdown() {
+        photos::stop();
         delivery.cancel();
         delivery.copies.releaseStored();
         home.caption.shutdown();
@@ -600,7 +604,8 @@ public:
             draw();
             if (page != Page::options) {
                 const int id = page == Page::list ? selected() : slot;
-                preview.draw(page == Page::price ? registration.model : id < 0 ? 0 : store[id].model, names, now);
+                preview.draw(page == Page::price ? registration.model : id < 0 ? 0 : store[id].model, names, now,
+                             page == Page::price ? -1 : id);
             }
         }
     }

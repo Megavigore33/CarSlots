@@ -1,5 +1,6 @@
 #pragma once
 #include "storage.hpp"
+#include "photos.hpp"
 #include "strings.hpp"
 #include "restore.hpp"
 #include <memory>
@@ -919,7 +920,7 @@ public:
             if (!v.valid() || !ENTITY::DOES_ENTITY_EXIST(v)) continue;
             const auto model = game::model(v);
             if (!model || std::find(targets.begin(), targets.end(), model) == targets.end()) continue;
-            if (linked(v) || !game::matches(v, model)
+            if (v == photos::prop || linked(v) || !game::matches(v, model)
                 || !ENTITY::IS_ENTITY_VISIBLE(v) || ENTITY::IS_ENTITY_ATTACHED(v)
                 || ENTITY::IS_ENTITY_IN_AIR(v)) continue;
             const auto driver = VEHICLE::GET_PED_IN_VEHICLE_SEAT(v, -1);

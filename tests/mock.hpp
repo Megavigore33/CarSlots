@@ -2,6 +2,8 @@
 #include <main.h>
 
 struct Mock {
+    uint32_t photoPixel = 0;
+    int photoUpdates = 0;
     void (*run)() = nullptr;
     void (*unload)() = nullptr;
     KeyboardHandler keyboard = nullptr;

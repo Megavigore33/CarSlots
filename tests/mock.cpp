@@ -71,6 +71,7 @@ VH_API int thumbGet(const char* kind, const char* key, int size) {
     return m.thumb;
 }
 VH_API int createTextureFromPixels(const uint32_t* data, int w, int h) {
+    if (w == 512 && h == 256) { m.photoPixel = data[0]; return 236; }
     assert(w == 128 && h == 128 && data && data[64*128+64]);
     return 235;
 }
@@ -507,4 +508,16 @@ VH_API uint64_t* nativeCall() {
     default: assert(false && "native inconnue");
     }
     return results;
+}
+
+VH_API void scriptRegisterAdditionalThread(HMODULE, void (*)()) {}
+VH_API BOOL spawnObject(uint64_t, Vector3, Object*) { return FALSE; }
+VH_API int hookInstall(HMODULE, void*, void*, void**, const void*, int) { return 0; }
+VH_API BOOL hookRemove(int) { return FALSE; }
+
+VH_API BOOL setTexturePixels(int handle,const uint32_t* pixels,int w,int h) {
+    assert(handle == 236 && w == 512 && h == 256);
+    m.photoPixel = pixels[0];
+    ++m.photoUpdates;
+    return TRUE;
 }

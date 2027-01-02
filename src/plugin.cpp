@@ -41,6 +41,7 @@ BOOL APIENTRY DllMain(HMODULE self, DWORD reason, LPVOID) {
     if (reason == DLL_PROCESS_ATTACH) {
         instance = self;
         scriptRegister(self, run);
+        scriptRegisterAdditionalThread(self, gl::photos::run);
         keyboardHandlerRegister(gl::onKey);
         unloadHandlerRegister(self, unload);
     } else if (reason == DLL_PROCESS_DETACH) {

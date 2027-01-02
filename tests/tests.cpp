@@ -515,6 +515,67 @@ void organizationTest(const fs::path& dir) {
     puts("OK  Organisation, conversion 100 vers 200, ordre indépendant, limite de 50, secours et conflits.");
 }
 
+void picturesTest(const fs::path& dir) {
+    const auto asi = dir / "GarageLibre.asi", data = dir / "GarageLibre", folder = data / "photos";
+    fs::create_directory(dir);
+    fs::copy_file(".build/sim/GarageLibre.asi", asi);
+    Store fleet;
+    fleet.open(data);
+    assert(fleet.update(0, saved) && fleet.update(1, upgraded));
+    assert(fleet.setFavorite(1,true));
+    photos::Queue queue;
+    queue.store = &fleet;
+    queue.request(0,1);
+    assert(queue.next == -1);
+    queue.enable(true);
+    queue.request(0,10);
+    queue.request(1,20);
+    assert(queue.next == 1 && queue.valid(1,upgraded) && !queue.valid(1,saved));
+    queue.enable(false);
+    assert(queue.next == -1 && !queue.valid(1,upgraded));
+    photos::Pixels red(512*256,0xffff0000), blue(512*256,0xff0000ff), out;
+    assert(photos::save(folder,0,saved,red) && photos::save(folder,1,upgraded,blue));
+    assert(photos::load(folder,0,saved,out) && out==red && !photos::load(folder,0,upgraded,out));
+    start(asi);
+    frame(VK_END);
+    assert(m.drawn==0 && !m.photoPixel);
+    frame('O'); frame(VK_UP); frame(VK_RIGHT); frame(VK_BACK);
+    assert(m.drawn==236 && m.photoPixel==red[0] && strstr(m.screen,"VÉHICULE ENREGISTRÉ"));
+    frame(VK_DOWN);
+    assert(m.drawn!=236); // Never show an old texture while an update is pending.
+    frame();
+    assert(m.drawn==236 && m.photoPixel==blue[0] && m.photoUpdates==1);
+    frame('F'); frame();
+    assert(m.drawn==236 && m.photoPixel==blue[0] && !m.spawns && !m.charges);
+    stop();
+    assert(fleet.move(1,0,false));
+    start(asi);
+    frame(VK_END);
+    assert(m.drawn==236 && m.photoPixel==blue[0]);
+    frame('O'); frame(VK_UP); frame(VK_LEFT); frame(VK_BACK);
+    assert(m.drawn==0);
+    stop();
+    assert(fleet.update(1,saved));
+    std::string bytes;
+    assert(Store::read(photos::file(folder,0),bytes)==Store::Read::ok);
+    bytes[90] ^= 1;
+    assert(Store::atomicWrite(photos::file(folder,0),bytes));
+    assert(!photos::load(folder,0,saved,out));
+    start(asi);
+    frame(VK_END); frame('O'); frame(VK_UP); frame(VK_RIGHT); frame(VK_BACK);
+    assert(m.drawn==0 && !m.photoPixel);
+    frame(VK_DOWN);
+    assert(m.drawn==0 && !m.photoPixel);
+    stop();
+    for (int id : {0,1}) fs::remove(photos::file(folder,id));
+    removeTestDirectory(folder);
+    for (auto name : {"options.ini","vehicules.gl","vehicules.gl.bak"}) fs::remove(data/name);
+    removeTestDirectory(data);
+    fs::remove(asi);
+    removeTestDirectory(dir);
+    puts("OK  Photos 1.2.0 : modèle identique, favoris, tri, persistance, pièces modifiées, fichier corrompu et repli.");
+}
+
 void favoritesMenuTest(const fs::path& dir) {
     const auto asi = dir / "GarageLibre.asi", data = dir / "GarageLibre";
     fs::create_directory(dir);
@@ -550,7 +611,7 @@ void favoritesMenuTest(const fs::path& dir) {
     assert(strstr(m.screen, "14\n★ Buffalo") && strstr(m.screen, "Page 2 / 20"));
     keys({VK_RETURN, VK_DOWN, VK_DOWN, VK_RETURN, VK_RIGHT, VK_RETURN});
     assert(strstr(m.screen, "24\n★ Buffalo") && cargo.unchanged());
-    keys({'O', VK_UP, VK_RIGHT, VK_BACK, VK_END});
+    keys({'O', VK_UP, VK_UP, VK_RIGHT, VK_BACK, VK_END});
     stop();
     fleet.open(data);
     assert(fleet.atPosition(5) == 13 && fleet.atPosition(23) == 5 && fleet.atPosition(41, true) == 13);
@@ -583,7 +644,7 @@ void favoritesMenuTest(const fs::path& dir) {
     assert(!m.locked && strstr(m.message, "200"));
     keys({VK_END, VK_GAMEPAD_Y, VK_UP, VK_RETURN, VK_RETURN});
     assert(strstr(m.screen, "50\nBuffalo (2007)\nSorti") && strstr(m.screen, "Page 5 / 5"));
-    keys({VK_GAMEPAD_Y, 'O', VK_UP, VK_LEFT, VK_BACK});
+    keys({VK_GAMEPAD_Y, 'O', VK_UP, VK_UP, VK_LEFT, VK_BACK});
     assert(strstr(m.screen, "200\n★ Buffalo (2007)\nSorti") && !m.charges);
     stop();
     fleet.open(data);
@@ -838,6 +899,8 @@ void features(const fs::path& dir) {
     frame(VK_GAMEPAD_X);
     assert(strstr(m.screen, "Enregistrement immersif") && strstr(m.screen, "Désactivé"));
     assert(strstr(m.screen, "Retirer les véhicules vendus"));
+    frame(VK_UP);
+    assert(strstr(m.screen, "Aperçus personnalisés"));
     frame(VK_UP);
     assert(strstr(m.screen, "Détails de débogage"));
     frame(VK_UP);
@@ -1448,6 +1511,7 @@ void integration(const fs::path& dir) {
     parkedListTest(dir / "parked-list");
     suspectPreviewTest(dir / "suspect-preview");
     favoritesMenuTest(dir / "favorites");
+    picturesTest(dir / "pictures");
     assert(ConvertFiberToThread());
     puts("OK  Remplacement confirmé, pièces manquantes, déchargement pendant un appel.");
 }

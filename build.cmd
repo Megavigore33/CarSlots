@@ -21,12 +21,13 @@ if not exist "dist" mkdir "dist"
 set "FLAGS=/nologo /std:c++20 /utf-8 /permissive- /W4 /WX /EHsc /O2 /MT /DWIN32_LEAN_AND_MEAN /DNOMINMAX /D_WIN32_WINNT=0x0A00 /Ivendor\vicehook\inc"
 lib.exe /nologo /machine:x64 /def:vendor\vicehook\ViceHook.def /out:.build\ViceHook.lib || exit /b 1
 rc.exe /nologo /fo .build\icon.res src\icon.rc || exit /b 1
-cl.exe %FLAGS% /LD src\plugin.cpp /Fo.build\plugin.obj .build\ViceHook.lib .build\icon.res /link /OUT:dist\GarageLibre.asi /IMPLIB:.build\GarageLibre.lib /INCREMENTAL:NO || exit /b 1
+cl.exe %FLAGS% /c src\studio.cpp /Fo.build\studio.obj || exit /b 1
+cl.exe %FLAGS% /LD src\plugin.cpp .build\studio.obj /Fo.build\plugin.obj .build\ViceHook.lib .build\icon.res /link /OUT:dist\GarageLibre.asi /IMPLIB:.build\GarageLibre.lib /INCREMENTAL:NO || exit /b 1
 echo OK  dist\GarageLibre.asi
 if /I not "%~1"=="test" exit /b 0
 if not exist ".build\sim" mkdir ".build\sim"
 cl.exe %FLAGS% /LD tests\mock.cpp /Fo.build\mock.obj /link /OUT:.build\sim\ViceHook.dll /IMPLIB:.build\sim\mock.lib || exit /b 1
-cl.exe %FLAGS% tests\tests.cpp /Fo.build\tests.obj .build\sim\mock.lib /Fe.build\sim\tests.exe || exit /b 1
+cl.exe %FLAGS% tests\tests.cpp /Fo.build\tests.obj .build\studio.obj .build\sim\mock.lib /Fe.build\sim\tests.exe || exit /b 1
 copy /y "dist\GarageLibre.asi" ".build\sim\GarageLibre.asi" >nul || exit /b 1
 ".build\sim\tests.exe"
 exit /b %errorlevel%

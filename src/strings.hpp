@@ -29,7 +29,7 @@ enum class T {
     CargoSaved, CargoReady, CargoWait, CargoError, CargoRisk, Parked,
     Favorites, AllCars, AddFavorite, RemoveFavorite, PickFavorite, AlreadyFavorite, FavoritesFull,
     Move, Swap, Debug, DebugHint, DeliveredShort, Partial, ReturnedShort, TimeoutShort,
-    TrackerShort, CheckTrackerShort, BareShort, OccupantsShort, Count
+    TrackerShort, CheckTrackerShort, BareShort, OccupantsShort, Pictures, PictureHint, Photo, Developing, PhotoFallback, Count
 };
 inline constexpr const char* translations[][languageCount] = {
     { // Options
@@ -1996,6 +1996,81 @@ inline constexpr const char* translations[][languageCount] = {
         "全員が車両から降りてください。",
         "Todos deben salir del vehículo.",
         "所有人都必须下车。"
+    },
+    { // Pictures
+        "Saved vehicle previews",
+        "Aperçus personnalisés",
+        "Eigene Fahrzeugbilder",
+        "Anteprime personalizzate",
+        "Vistas personalizadas",
+        "Prévias personalizadas",
+        "Podgląd własnych pojazdów",
+        "Свои машины на фото",
+        "저장 차량 미리보기",
+        "已儲存車輛預覽",
+        "保存車両のプレビュー",
+        "Vistas personalizadas",
+        "已保存车辆预览"
+    },
+    { // PictureHint
+        "Show saved parts. The first picture takes a few seconds.",
+        "Affiche les pièces sauvegardées. Première photo en quelques secondes.",
+        "Gespeicherte Teile anzeigen. Das erste Bild dauert kurz.",
+        "Mostra le parti salvate. La prima foto richiede qualche secondo.",
+        "Muestra las piezas guardadas. La primera foto tarda unos segundos.",
+        "Mostra as peças salvas. A primeira foto leva alguns segundos.",
+        "Pokazuje zapisane części. Pierwsze zdjęcie zajmie kilka sekund.",
+        "Показывать сохранённые детали. Первый снимок займёт несколько секунд.",
+        "저장된 부품을 표시합니다. 첫 사진은 몇 초 걸립니다.",
+        "顯示已儲存的零件。首次拍攝需數秒。",
+        "保存したパーツを表示。初回の撮影には数秒かかります。",
+        "Muestra las piezas guardadas. La primera foto tarda unos segundos.",
+        "显示已保存的零件。首次拍摄需几秒。"
+    },
+    { // Photo
+        "SAVED VEHICLE",
+        "VÉHICULE ENREGISTRÉ",
+        "GESPEICHERTES FAHRZEUG",
+        "VEICOLO SALVATO",
+        "VEHÍCULO GUARDADO",
+        "VEÍCULO SALVO",
+        "ZAPISANY POJAZD",
+        "СОХРАНЁННЫЙ ТРАНСПОРТ",
+        "저장된 차량",
+        "已儲存車輛",
+        "保存した車両",
+        "VEHÍCULO GUARDADO",
+        "已保存车辆"
+    },
+    { // Developing
+        "TAKING PHOTO…",
+        "PHOTO EN COURS…",
+        "AUFNAHME…",
+        "SCATTO IN CORSO…",
+        "TOMANDO FOTO…",
+        "TIRANDO FOTO…",
+        "ROBIENIE ZDJĘCIA…",
+        "ИДЁТ СЪЁМКА…",
+        "촬영 중…",
+        "拍攝中…",
+        "撮影中…",
+        "TOMANDO FOTO…",
+        "拍摄中…"
+    },
+    { // PhotoFallback
+        "PHOTO UNAVAILABLE · CATALOGUE",
+        "PHOTO INDISPONIBLE · CATALOGUE",
+        "KEIN FOTO · KATALOG",
+        "FOTO NON DISPONIBILE · CATALOGO",
+        "FOTO NO DISPONIBLE · CATÁLOGO",
+        "FOTO INDISPONÍVEL · CATÁLOGO",
+        "BRAK ZDJĘCIA · KATALOG",
+        "НЕТ ФОТО · КАТАЛОГ",
+        "사진 없음 · 카탈로그",
+        "無法拍攝 · 型錄",
+        "撮影不可 · カタログ",
+        "FOTO NO DISPONIBLE · CATÁLOGO",
+        "无法拍摄 · 目录"
     },
 };
 static_assert(sizeof(translations) / sizeof(*translations) == unsigned(T::Count));
